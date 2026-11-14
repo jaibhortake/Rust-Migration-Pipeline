@@ -118,17 +118,13 @@ def map_classes(language: str, classes: list[ClassInfo]) -> list[ClassMapping]:
                 if c.fields:
                     rationale += f" Shared fields ({', '.join(c.fields[:5])}) move into a {c.name}Base struct each implementor embeds."
         elif project_bases and any(
-            by_name[b].is_abstract or any(m.virtual for m in by_name[b].methods) or language == "python" and children.get(b)
-            for b in project_bases
+            by_name[b].is_abstract or any(m.virtual for m in by_name[b].methods) or language == "python" and children.get(b) for b in project_bases
         ):
             strategy = "implementor"
             rationale = f"Implements the {', '.join(project_bases)} trait(s); own fields stay in this struct."
         elif project_bases:
             strategy = "composition"
-            rationale = (
-                f"Inherits from concrete {', '.join(project_bases)}: embed it as a field (base: "
-                f"{project_bases[0]}) and delegate the inherited methods."
-            )
+            rationale = f"Inherits from concrete {', '.join(project_bases)}: embed it as a field (base: {project_bases[0]}) and delegate the inherited methods."
         elif c.is_struct or (not c.methods or all(m.name in ("__init__", "__repr__", "__eq__") for m in c.methods)):
             strategy, rationale = "data", "Plain data: a struct with derived Debug/Clone/PartialEq."
         else:

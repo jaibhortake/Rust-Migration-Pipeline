@@ -140,7 +140,12 @@ export const statusMeta: Record<string, { label: string; tone: Tone; dot: string
 }
 
 export const Icon = {
-  logo: <svg viewBox="0 0 32 32" className="h-7 w-7"><defs><linearGradient id="lg" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stopColor="#ff7038" /><stop offset="1" stopColor="#c02508" /></linearGradient></defs><rect width="32" height="32" rx="8" fill="url(#lg)" /><path d="M9 11h8a4 4 0 0 1 0 8h-3l5 5M9 11v13M20 8l4 3-4 3" fill="none" stroke="white" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>,
+  logo: <svg viewBox="0 0 32 32" className="h-7 w-7"><defs><linearGradient id="lg" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stopColor="#818cf8" /><stop offset="1" stopColor="#4338ca" /></linearGradient></defs><rect width="32" height="32" rx="8" fill="url(#lg)" /><path d="M9 11h8a4 4 0 0 1 0 8h-3l5 5M9 11v13M20 8l4 3-4 3" fill="none" stroke="white" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>,
+  home: <svg viewBox="0 0 20 20" className="h-[18px] w-[18px]" fill="currentColor"><path d="M10.7 2.3a1 1 0 0 0-1.4 0l-7 7a1 1 0 0 0 1.4 1.4l.3-.3V16a2 2 0 0 0 2 2h2v-4h4v4h2a2 2 0 0 0 2-2v-5.6l.3.3a1 1 0 0 0 1.4-1.4l-7-7Z" /></svg>,
+  chart: <svg viewBox="0 0 20 20" className="h-[18px] w-[18px]" fill="currentColor"><path d="M4 3a1 1 0 0 1 1 1v11h11a1 1 0 1 1 0 2H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm4 6a1 1 0 0 1 1 1v3a1 1 0 1 1-2 0v-3a1 1 0 0 1 1-1Zm4-3a1 1 0 0 1 1 1v6a1 1 0 1 1-2 0V7a1 1 0 0 1 1-1Zm4 5a1 1 0 0 1 1 1v1a1 1 0 1 1-2 0v-1a1 1 0 0 1 1-1Z" /></svg>,
+  gear: <svg viewBox="0 0 20 20" className="h-[18px] w-[18px]" fill="currentColor"><path fillRule="evenodd" d="M8.34 1.8a1 1 0 0 1 .98-.8h1.36a1 1 0 0 1 .98.8l.2 1.1c.4.15.78.33 1.13.55l1.05-.4a1 1 0 0 1 1.2.45l.68 1.18a1 1 0 0 1-.2 1.25l-.85.72c.05.3.08.6.08.9s-.03.6-.08.9l.85.72a1 1 0 0 1 .2 1.25l-.68 1.18a1 1 0 0 1-1.2.45l-1.05-.4c-.35.22-.73.4-1.13.55l-.2 1.1a1 1 0 0 1-.98.8H9.32a1 1 0 0 1-.98-.8l-.2-1.1a6 6 0 0 1-1.13-.55l-1.05.4a1 1 0 0 1-1.2-.45l-.68-1.18a1 1 0 0 1 .2-1.25l.85-.72A6 6 0 0 1 5.07 10c0-.3.03-.6.08-.9l-.85-.72a1 1 0 0 1-.2-1.25l.68-1.18a1 1 0 0 1 1.2-.45l1.05.4c.35-.22.73-.4 1.13-.55l.2-1.1ZM10 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z" clipRule="evenodd" /></svg>,
+  arrow: <svg viewBox="0 0 20 20" className="h-4 w-4" fill="currentColor"><path fillRule="evenodd" d="M3 10a.75.75 0 0 1 .75-.75h10.64l-3.1-2.9a.75.75 0 1 1 1.02-1.1l4.5 4.2a.75.75 0 0 1 0 1.1l-4.5 4.2a.75.75 0 1 1-1.02-1.1l3.1-2.9H3.75A.75.75 0 0 1 3 10Z" clipRule="evenodd" /></svg>,
+  info: <svg viewBox="0 0 20 20" className="h-4 w-4" fill="currentColor"><path fillRule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.25v3.25a.75.75 0 0 0 1.5 0V9.75A.75.75 0 0 0 10 9H9Z" clipRule="evenodd" /></svg>,
   plus: <svg viewBox="0 0 20 20" className="h-4 w-4" fill="currentColor"><path d="M10 4a1 1 0 0 1 1 1v4h4a1 1 0 1 1 0 2h-4v4a1 1 0 1 1-2 0v-4H5a1 1 0 1 1 0-2h4V5a1 1 0 0 1 1-1Z" /></svg>,
   sun: <svg viewBox="0 0 20 20" className="h-4 w-4" fill="currentColor"><path d="M10 2a1 1 0 0 1 1 1v1a1 1 0 1 1-2 0V3a1 1 0 0 1 1-1Zm4 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm-.46 4.95.7.7a1 1 0 0 0 1.42-1.41l-.71-.71a1 1 0 0 0-1.41 1.42ZM16 10a1 1 0 0 1 1-1h1a1 1 0 1 1 0 2h-1a1 1 0 0 1-1-1Zm-6 6a1 1 0 0 1 1 1v1a1 1 0 1 1-2 0v-1a1 1 0 0 1 1-1Zm-6-6a1 1 0 0 1-1 1H2a1 1 0 1 1 0-2h1a1 1 0 0 1 1 1Zm.05-5.95a1 1 0 0 1 1.41 0l.71.71A1 1 0 1 1 4.76 6.17l-.7-.7a1 1 0 0 1 0-1.42Zm11.9 0a1 1 0 0 1 0 1.42l-.71.7a1 1 0 1 1-1.41-1.41l.7-.71a1 1 0 0 1 1.42 0ZM5.46 14.95a1 1 0 0 1-1.41 0 1 1 0 0 1 0-1.41l.7-.71a1 1 0 1 1 1.42 1.41l-.71.71Z" /></svg>,
   moon: <svg viewBox="0 0 20 20" className="h-4 w-4" fill="currentColor"><path d="M17.3 13.35A8 8 0 0 1 6.65 2.7a8 8 0 1 0 10.65 10.65Z" /></svg>,
@@ -152,4 +157,14 @@ export const Icon = {
   play: <svg viewBox="0 0 20 20" className="h-4 w-4" fill="currentColor"><path d="M6.3 2.84A1.5 1.5 0 0 0 4 4.11v11.78a1.5 1.5 0 0 0 2.3 1.27l9.34-5.89a1.5 1.5 0 0 0 0-2.54L6.3 2.84Z" /></svg>,
   menu: <svg viewBox="0 0 20 20" className="h-5 w-5" fill="currentColor"><path fillRule="evenodd" d="M2 4.75A.75.75 0 0 1 2.75 4h14.5a.75.75 0 0 1 0 1.5H2.75A.75.75 0 0 1 2 4.75ZM2 10a.75.75 0 0 1 .75-.75h14.5a.75.75 0 0 1 0 1.5H2.75A.75.75 0 0 1 2 10Zm0 5.25a.75.75 0 0 1 .75-.75h14.5a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1-.75-.75Z" clipRule="evenodd" /></svg>,
   trash: <svg viewBox="0 0 20 20" className="h-4 w-4" fill="currentColor"><path fillRule="evenodd" d="M8.75 1A2.75 2.75 0 0 0 6 3.75v.44c-.8.08-1.58.17-2.37.29a.75.75 0 1 0 .23 1.48l.15-.02.84 10.52A2.75 2.75 0 0 0 7.59 19h4.82a2.75 2.75 0 0 0 2.74-2.54l.84-10.52.15.02a.75.75 0 0 0 .23-1.48c-.79-.12-1.58-.21-2.37-.29v-.44A2.75 2.75 0 0 0 11.25 1h-2.5ZM10 4c.84 0 1.67.02 2.5.07v-.32c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.32C8.33 4.02 9.16 4 10 4Z" clipRule="evenodd" /></svg>,
+}
+
+/** A short "what is this step" explanation shown at the top of every page. */
+export function Hint({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="flex gap-3 rounded-xl border border-brand-200/70 bg-brand-50/70 p-4 text-sm animate-fade-in dark:border-brand-500/20 dark:bg-brand-500/5">
+      <span className="mt-0.5 text-brand-600 dark:text-brand-300">{Icon.info}</span>
+      <div><div className="font-medium text-brand-700 dark:text-brand-200">{title}</div><div className="mt-0.5 text-zinc-600 dark:text-zinc-400">{children}</div></div>
+    </div>
+  )
 }

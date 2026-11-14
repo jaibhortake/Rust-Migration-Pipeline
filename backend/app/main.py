@@ -27,6 +27,7 @@ from app import db
 from app.analysis.assess import analyze
 from app.analysis.project import Project, ProjectError, build_project, files_from_zip
 from app.config import ROOT, config_problems, settings
+from app.llm.client import available_providers, probe
 from app.mapping.classes import STRATEGIES
 from app.pipeline.report import report_markdown
 from app.pipeline.runner import WORKSPACE, run_migration
@@ -120,7 +121,74 @@ async def me(user: str = Depends(require_user)):
 
 @app.get("/api/health")
 async def health():
-    return {"ok": True, "llm": "groq" if settings.groq_api_key else "ollama", "sandbox": await sandbox_status()}
+    return {
+        "ok": True,
+        "llm": available_providers(),
+        "login_required": settings.login_required,
+        "sandbox": await sandbox_status(),
+    }
+
+
+# ------------------------------------------------------------------ settings (read-only view + provider test)
+
+
+@app.get("/api/settings", dependencies=[Depends(require_user)])
+async def get_settings():
+    """What is configured, never the secrets themselves. Keys are set in .env (see .env.example)."""
+    return {
+        "providers": [
+            {
+                "id": "anthropic",
+                "label": "Claude (Anthropic)",
+                "configured": bool(settings.anthropic_api_key),
+                "model": settings.anthropic_model,
+                "env": "ANTHROPIC_API_KEY",
+                "detail": f"effort {settings.anthropic_effort}",
+            },
+            {
+                "id": "groq",
+                "label": "Groq",
+                "configured": bool(settings.groq_api_key),
+                "model": settings.groq_model,
+                "env": "GROQ_API_KEY",
+                "detail": "OpenAI-compatible hosted models",
+            },
+            {
+                "id": "ollama",
+                "label": "Local model (Ollama)",
+                "configured": bool(settings.ollama_base_url),
+                "model": settings.ollama_chat_model,
+                "env": "OLLAMA_BASE_URL",
+                "detail": settings.ollama_base_url,
+            },
+        ],
+        "order": [x.strip() for x in settings.llm_providers.split(",") if x.strip()],
+        "active": available_providers(),
+        "cheap_llm": settings.cheap_llm,
+        "features": {
+            "unit_tests": settings.unit_tests,
+            "bridges": settings.bridges,
+            "item_translation": settings.item_translation,
+            "ub_check": not settings.off("ub"),
+        },
+        "limits": {
+            "max_upload_mb": round(settings.max_upload_bytes / 1_000_000, 1),
+            "max_files": settings.max_files,
+            "max_concurrent_jobs": settings.max_concurrent_jobs,
+            "sandbox_memory": settings.sandbox_memory,
+            "sandbox_cpus": settings.sandbox_cpus,
+        },
+        "login_required": settings.login_required,
+    }
+
+
+class ProbeBody(BaseModel):
+    provider: str = Field(pattern="^(anthropic|groq|ollama)$")
+
+
+@app.post("/api/settings/test", dependencies=[Depends(require_user)])
+async def test_provider(body: ProbeBody):
+    return await probe(body.provider)
 
 
 # ------------------------------------------------------------------ projects
@@ -256,9 +324,7 @@ async def migrate(pid: str, resume: str | None = None):
 
     async def work() -> None:
         try:
-            result = await run_migration(
-                Project(p["language"], p["files"], p.get("manifest", {})), p["mappings"], job.emit, checkpoint, on_checkpoint
-            )
+            result = await run_migration(Project(p["language"], p["files"], p.get("manifest", {})), p["mappings"], job.emit, checkpoint, on_checkpoint)
             status = result["status"]
         except Exception as e:  # never leave a job "running"
             log.exception("job %s crashed", jid)
@@ -301,6 +367,9 @@ async def download(jid: str):
             z.writestr(f"migrated/{path}", text)
         for path, text in res.get("original_files", {}).items():
             z.writestr(f"migrated/original/{path}", text)
+        for b in res.get("bridges", []):  # incremental-migration bridges, one folder per bridged module
+            for path, text in (b.get("files") or {}).items():
+                z.writestr(f"migrated/bridges/{b['unit']}/{path}", text)
         # the differential tests become a regression suite: `cargo test` replays them against the binary
         for i, c in enumerate(res.get("tests", [])):
             z.writestr(f"migrated/tests/cases/{i:03}.in", c["stdin"])
@@ -308,9 +377,7 @@ async def download(jid: str):
         if res.get("tests"):
             z.writestr("migrated/tests/golden.rs", GOLDEN_RS)
         z.writestr("migrated/MIGRATION_REPORT.md", report_markdown(p["name"] if p else jid, p or {}, res))
-    return Response(
-        buf.getvalue(), media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="migrated-{jid}.zip"'}
-    )
+    return Response(buf.getvalue(), media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="migrated-{jid}.zip"'})
 
 
 @app.get("/api/jobs/{jid}/report", dependencies=[Depends(require_user)])
@@ -321,9 +388,7 @@ async def report_only(jid: str):
         raise HTTPException(404, "no report for this job")
     p = await asyncio.to_thread(db.get_project, j["project_id"])
     md = report_markdown(p["name"] if p else jid, p or {}, j["result"])
-    return Response(
-        md, media_type="text/markdown; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="report-{jid}.md"'}
-    )
+    return Response(md, media_type="text/markdown; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="report-{jid}.md"'})
 
 
 GOLDEN_RS = r"""//! Golden tests recorded from the ORIGINAL program during migration.
@@ -405,9 +470,7 @@ async def examples():
     base = ROOT / "samples"
     for lang, ext in (("python", ".py"), ("cpp", ".cpp")):
         for f in sorted((base / lang).glob(f"*{ext}")):
-            out.append(
-                {"name": f.stem.replace("_", " "), "language": lang, "kind": "file", "files": {f.name: f.read_text(encoding="utf-8")}}
-            )
+            out.append({"name": f.stem.replace("_", " "), "language": lang, "kind": "file", "files": {f.name: f.read_text(encoding="utf-8")}})
     for d in sorted((base / "projects").glob("*")) if (base / "projects").exists() else []:
         files = {
             str(p.relative_to(d)).replace("\\", "/"): p.read_text(encoding="utf-8")

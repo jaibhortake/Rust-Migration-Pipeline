@@ -1,5 +1,6 @@
 """Runs the real pipeline in the Docker sandbox with a scripted fake LLM. Skipped when the sandbox image is missing."""
 
+import json
 import subprocess
 
 import pytest
@@ -187,3 +188,47 @@ async def test_function_level_check_finds_a_bug_the_program_run_never_exercises(
     assert any("floordiv" in f["stdin"] for f in unit["failures"])
     assert res["confidence"] == "medium" and "differ" in " ".join(res["explanation"]["next_steps"])
     assert "src/harness.rs" not in res["files"]  # the delivered crate does not contain the harness
+
+
+UB_PROGRAM = """#include <iostream>
+int main() {
+    int x;
+    std::cin >> x;
+    std::cout << x * 2 << std::endl;
+    return 0;
+}
+"""
+
+UB_RUST = """use std::io::Read;
+fn main() {
+    let mut s = String::new();
+    std::io::stdin().read_to_string(&mut s).unwrap();
+    let n: i64 = s.trim().parse().unwrap();
+    println!("{}", n * 2);
+}
+"""
+
+
+async def test_undefined_behaviour_in_the_original_is_reported_not_blamed_on_rust(monkeypatch):
+    async def fake_chat(messages, usage=None, temperature=0.2, variant=0, cheap=False):
+        system = messages[0]["content"]
+        if system == prompts.TESTS_SYSTEM:
+            return json.dumps(["5\n", "2000000000\n", "7\n"])  # the middle one overflows a signed int in the C++
+        if system == prompts.TARGETED_SYSTEM:
+            return "[]"
+        if "clippy" in messages[-1]["content"]:
+            return "no changes"
+        return f"```rust\n{UB_RUST}```"
+
+    monkeypatch.setattr(runner, "chat", fake_chat)
+    monkeypatch.setattr(settings, "unit_tests", False)
+    monkeypatch.setattr(settings, "bridges", False)
+
+    async def emit(*a):
+        pass
+
+    res = await runner.run_migration(build_project({"main.cpp": UB_PROGRAM}), {}, emit)
+    assert res["status"] == "equivalent", res["message"]
+    assert res["ub"]["checked"] and res["ub"]["inputs"] >= 1
+    assert "signed integer overflow" in res["ub"]["examples"][0]["report"]
+    assert all("2000000000" not in t["stdin"] for t in res["tests"])  # the UB input is not used as a reference

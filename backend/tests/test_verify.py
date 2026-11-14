@@ -75,11 +75,7 @@ def test_coverage_merge_and_rates(tmp_path):
     assert cov.uncovered() == {"main.cpp": [2]}
 
     pj = tmp_path / "c.json"
-    pj.write_text(
-        json.dumps(
-            {"files": {"main.py": {"executed_lines": [1, 2], "missing_lines": [3], "executed_branches": [[2, 3]], "missing_branches": []}}}
-        )
-    )
+    pj.write_text(json.dumps({"files": {"main.py": {"executed_lines": [1, 2], "missing_lines": [3], "executed_branches": [[2, 3]], "missing_branches": []}}}))
     py = parse_coveragepy(pj, {"main.py"})
     total = Coverage()
     assert py.adds_to(total)
@@ -163,3 +159,83 @@ def test_contract_adherence_and_explanations():
     assert explain({"status": "failed", "message": "the original C++ does not compile"})["title"].startswith("Your C++")
     assert "Nothing to compare" == explain({"status": "failed", "message": "the original program prints nothing on every input"})["title"]
     assert explain({"status": "equivalent", "confidence": "high"})["title"].startswith("Behaviour matches")
+
+
+def test_item_markers_and_splicing():
+    from app.pipeline.translate import marked_functions, replace_marked, todo_count
+
+    skeleton = (
+        "pub trait Shape {\n    // @fn Shape.area\n    fn area(&self) -> f64;\n}\n"
+        "pub struct Sq(f64);\nimpl Sq {\n    // @fn Sq.new\n    pub fn new(s: f64) -> Self { todo!() }\n"
+        "    // @fn Sq.area\n    pub fn area(&self) -> f64 { todo!() }\n}\n"
+    )
+    found = marked_functions(skeleton)
+    assert set(found) == {"Shape.area", "Sq.new", "Sq.area"}
+    s, e = found["Shape.area"]
+    assert skeleton[s:e].rstrip().endswith("fn area(&self) -> f64;")  # a bodyless trait method must not swallow the next fn
+    reply = (
+        "// @fn Sq.new\npub fn new(s: f64) -> Self { Sq(s) }\n// @fn Sq.area\npub fn area(&self) -> f64 { self.0 * self.0 }\n"
+        "// @fn Sq.helper\nfn helper() -> f64 { 1.0 }\n"
+    )
+    out, replaced, unknown = replace_marked(skeleton, reply)
+    assert sorted(replaced) == ["Sq.area", "Sq.new"] and unknown == ["Sq.helper"]
+    assert todo_count(out) == 0 and "Sq(s)" in out and "fn helper" in out
+
+
+def test_item_extraction_orders_dependencies_first():
+    from app.analysis.items import extract_items, order_items
+
+    code = "class B(A):\n    def f(self):\n        return 1\n\nclass A:\n    def g(self):\n        return 2\n\ndef main():\n    print(B().f())\n\nmain()\n"
+    items = order_items(extract_items("python", {"m.py": code}))
+    ids = [i.id for i in items]
+    assert ids.index("A") < ids.index("B") < ids.index("main") and "globals" in ids
+
+
+def test_compiler_suggestions_are_applied_without_the_llm():
+    from app.verify.rustfix import apply_compiler_suggestions, apply_known_rewrites
+
+    src = "fn main() {\n    let x = 5;\n    x = 6;\n}\n"
+    msg = {
+        "level": "error",
+        "code": {"code": "E0384"},
+        "spans": [{"is_primary": True, "file_name": "src/main.rs"}],
+        "children": [
+            {
+                "message": "consider making this binding mutable",
+                "spans": [
+                    {
+                        "file_name": "src/main.rs",
+                        "byte_start": 20,
+                        "byte_end": 20,
+                        "suggested_replacement": "mut ",
+                        "suggestion_applicability": "MachineApplicable",
+                    }
+                ],
+            }
+        ],
+    }
+    files = {"src/main.rs": src}
+    rep = apply_compiler_suggestions(files, [msg])
+    assert len(rep.applied) == 1 and "let mut x = 5;" in files["src/main.rs"]
+    miss = {
+        "level": "error",
+        "code": {"code": "E0433"},
+        "message": "failed to resolve: use of undeclared type `HashMap`",
+        "spans": [{"is_primary": True, "file_name": "src/main.rs"}],
+        "children": [],
+    }
+    files = {"src/main.rs": "fn main() { let _m: HashMap<i32, i32> = HashMap::new(); }\n"}
+    assert apply_known_rewrites(files, [miss]).applied and files["src/main.rs"].startswith("use std::collections::HashMap;")
+
+
+def test_hazards_steer_the_fuzzer_and_the_test_prompt():
+    import random
+
+    from app.verify.fuzz import hazard_hints, mutations
+
+    assert any("NEGATIVE" in h for h in hazard_hints(["floor-div", "unknown-rule"]))
+    seen = set()
+    for seed in range(5):
+        for m in mutations("7 9\n", random.Random(seed), 6, ["floor-div"]):
+            seen.add(m)
+    assert any("-" in m for m in seen)  # negation is heavily favoured for floor-division hazards

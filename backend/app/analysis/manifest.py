@@ -72,12 +72,7 @@ def parse_cmake(text: str, base_dir: str = "") -> dict:
             }
         elif cmd in ("include_directories", "target_include_directories"):
             for a in args:
-                if (
-                    a.upper() in ("PUBLIC", "PRIVATE", "INTERFACE", "SYSTEM", "BEFORE", "AFTER")
-                    or "${" in a
-                    or a == args[0]
-                    and cmd.startswith("target")
-                ):
+                if a.upper() in ("PUBLIC", "PRIVATE", "INTERFACE", "SYSTEM", "BEFORE", "AFTER") or "${" in a or a == args[0] and cmd.startswith("target"):
                     continue
                 out["include_dirs"].append(posixpath.normpath(posixpath.join(base_dir, a)))
         elif cmd == "find_package":

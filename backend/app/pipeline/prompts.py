@@ -82,9 +82,7 @@ FIRST line is `// file: src/<name>.rs`, complete.
 Warnings:
 {warnings}"""
 
-BASELINE_SYSTEM = (
-    "Translate this program to Rust. Reply with the complete src/main.rs in one ```rust fenced block. Use only the standard library."
-)
+BASELINE_SYSTEM = "Translate this program to Rust. Reply with the complete src/main.rs in one ```rust fenced block. Use only the standard library."
 
 
 # ---------------------------------------------------------------- function-level verification
@@ -146,3 +144,103 @@ original harness output:
 {expected}
 Rust harness output:
 {actual}"""
+
+
+# ---------------------------------------------------------------- per-item translation (skeleton first, then bodies)
+
+SKELETON_TASK = """Translate the {lang} module `{unit}` (files: {files}) into a Rust SKELETON for `{target}`.
+{role}
+
+{contract}
+
+Write the complete file with:
+- every type fully defined (structs with all fields, enums, traits with method signatures, type aliases, constants);
+- every function and method present with its final Rust signature but the body replaced by `todo!()`;
+- directly before EVERY fn (free function, method or trait default method) a marker comment on its own line:
+  `// @fn <name>` where <name> is the ORIGINAL name: `function_name` for free functions, `Class.method` for methods
+  (constructors: `Class.new`, Python `Class.__init__` -> `Class.new`, C++ operators `Class.operator+` -> keep that name);
+- `use` lines for everything the bodies will need.
+The skeleton must compile on its own (apart from the `todo!()` bodies). Reply with ONE ```rust block.
+
+Source:
+{source}"""
+
+ITEM_TASK = """Implement the Rust for the {lang} item `{item}` of module `{unit}`: replace the `todo!()` bodies of the
+functions that belong to it. Keep the skeleton's signatures EXACTLY (callers already depend on them); you may add private
+helper fns if a body needs them (give each a `// @fn <item>.<helper>` marker too).
+
+Reply with ONLY the fn/impl code for this item: every function complete, each preceded by its `// @fn <name>` marker line,
+in one ```rust block. Do not repeat type definitions, `use` lines or other items.
+
+{contract}
+
+Current skeleton (for reference, signatures are fixed):
+```rust
+{skeleton}
+```
+
+Already implemented items you may call:
+{done}
+
+Original source of this item:
+```
+{source}
+```"""
+
+FIX_ITEM = """The crate failed `cargo check` after implementing item `{item}`. Fix ONLY the functions of this item (same
+signatures). Reply with the corrected functions, each preceded by its `// @fn <name>` marker, in one ```rust block.
+
+Compiler output:
+{errors}"""
+
+# ---------------------------------------------------------------- incremental-migration bridges
+
+PY_BRIDGE_TASK = """Write `src/lib.rs` for a PyO3 extension module named `{modname}` that exposes the Rust module `{unit}`
+(already translated; its code is in the crate as `crate::{unit}`) to the remaining Python code, so the Python program keeps
+running with this one module replaced by Rust.
+
+Python callers use these names from the module: {names}.
+Expose each as a `#[pyfunction]` (free functions) or `#[pyclass]` with `#[pymethods]` (classes: constructor via `#[new]`,
+every public method, fields the Python code reads as `#[pyo3(get, set)]`). Map Python ints to i64, floats to f64, str to
+String, list to Vec, dict to HashMap, None to Option. Exceptions the original raised become `PyErr` (use PyValueError /
+PyRuntimeError with the same message). Module init: `#[pymodule(name = "{modname}")] fn bridge_init(m: &Bound<'_, PyModule>) -> PyResult<()>`. The Rust function MUST be named `bridge_init` (a function named like a crate module would clash with it); `name = ` gives the Python module its name.
+Use the pyo3 0.23 API (Bound<'_, T>, `m.add_function(wrap_pyfunction!(f, m)?)`, `m.add_class::<C>()`).
+Reply with ONE ```rust block containing the complete lib.rs (the `pub mod` lines for the crate's modules are added
+automatically, do not write them).
+
+Rust module API:
+{api}
+
+Original Python module:
+```python
+{source}
+```"""
+
+CPP_BRIDGE_TASK = """The C++ unit `{unit}` (header `{header}`) has been translated to the Rust module `crate::{unit}`.
+Write the pieces that let the ORIGINAL C++ program use the Rust version while the rest stays C++ (strangler migration):
+
+1. `src/ffi.rs`: `#[no_mangle] pub extern "C"` functions wrapping the Rust module. Objects cross the boundary as opaque
+   pointers (`Box::into_raw` / `Box::from_raw`, with a `_free` function per type); strings as `*const c_char` (copy in,
+   return via a `_free_string` function); numbers as i64/f64/i32/u8; booleans as i32.
+   No panics may cross the boundary: wrap bodies in `std::panic::catch_unwind`.
+2. `bridge/{unit}_bridge.h`: the C declarations of those functions (`extern "C"`, include guards, `<stdint.h>`).
+3. `bridge/{unit}_bridge.cpp`: implements EVERY declaration of the original header `{header}` (same class/function
+   signatures, so other translation units compile unchanged) by calling the C functions; class instances hold the
+   opaque pointer and free it in the destructor.
+
+Reply with THREE fenced blocks, each starting with a `// file: <path>` line: `// file: src/ffi.rs`,
+`// file: bridge/{unit}_bridge.h`, `// file: bridge/{unit}_bridge.cpp`.
+
+Rust module API:
+{api}
+
+Original header:
+```cpp
+{header_src}
+```"""
+
+FIX_BRIDGE = """The bridge did not build or link. Fix it. Reply with every file you change, each in its own fenced block whose
+FIRST line is `// file: <path>` (complete files).
+
+Output:
+{errors}"""

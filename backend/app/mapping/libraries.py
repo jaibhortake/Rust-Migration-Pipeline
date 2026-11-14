@@ -87,9 +87,7 @@ CPP = {
     "stdexcept": _m("Result<T, E> with an error enum"),
     "exception": _m("Result<T, E> with an error enum"),
     "regex": _m("regex::Regex", "crate", ["regex"], note="ECMAScript-specific features may differ."),
-    "random": _m(
-        "seeded PRNG written by hand", "unsupported", confidence="low", note="No rand crate offline; outputs are not reproducible anyway."
-    ),
+    "random": _m("seeded PRNG written by hand", "unsupported", confidence="low", note="No rand crate offline; outputs are not reproducible anyway."),
     "concepts": _m("trait bounds (T: Trait) and where-clauses", confidence="medium", note="A C++20 concept becomes a trait."),
     "ranges": _m("iterator adapters (map, filter, take, collect)", confidence="medium"),
     "type_traits": _m("generics with trait bounds; std::is_same_v checks become trait impls or match", confidence="medium"),
@@ -124,9 +122,7 @@ PY = {
     "pathlib": _m("std::path::PathBuf", confidence="medium"),
     "threading": _m("std::thread + Arc<Mutex<T>>", confidence="medium"),
     "queue": _m("std::sync::mpsc channels / VecDeque", confidence="medium"),
-    "random": _m(
-        "seeded PRNG written by hand", "unsupported", confidence="low", note="No rand crate offline; outputs are not reproducible anyway."
-    ),
+    "random": _m("seeded PRNG written by hand", "unsupported", confidence="low", note="No rand crate offline; outputs are not reproducible anyway."),
     "datetime": _m("hand-written date arithmetic", "manual", confidence="low"),
     "numpy": _m("Vec<f64> loops (ndarray is not available offline)", "manual", confidence="low"),
     "pandas": _m("no equivalent", "unsupported", confidence="low"),

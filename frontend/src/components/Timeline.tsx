@@ -10,6 +10,7 @@ const STAGES: { id: string; label: string; help: string }[] = [
   { id: 'compile', label: 'Build crate', help: 'cargo build of the whole crate, with compiler-guided repair' },
   { id: 'verify', label: 'Differential testing', help: 'Run Rust and original on every input and compare; minimise failures and repair' },
   { id: 'unit', label: 'Function-level checks', help: 'Call individual functions in the original and in Rust with generated arguments (optional)' },
+  { id: 'bridge', label: 'Migration bridges', help: 'Build modules that let the original program call the Rust one-by-one (optional)' },
   { id: 'quality', label: 'Quality', help: 'clippy + rustfmt; clippy fixes are kept only if every test still passes' },
 ]
 
@@ -34,6 +35,9 @@ function detail(id: string, e?: PipelineEvent): string {
   if (!e) return ''
   if (id === 'tests' && e.count != null) return `${e.count} inputs · ${pct(e.line_coverage as number)} lines · ${pct(e.branch_coverage as number)} branches`
   if (id === 'tests' && e.phase) return `${e.phase}${e.line_coverage != null ? ` · ${pct(e.line_coverage as number)} lines` : ''}`
+  if (id === 'translate' && e.item) return `${e.module} · ${e.item}`
+  if (id === 'translate' && e.phase === 'skeleton') return `${e.module} · writing the skeleton`
+  if (id === 'translate' && e.note) return String(e.note)
   if (id === 'translate' && e.module) return `${e.fix_attempt ? `repairing ${e.module} (attempt ${e.fix_attempt})` : `${e.status === 'ok' ? 'compiled' : 'module'} ${e.module}`}`
   if (id === 'verify' && e.total != null) return `${e.passed}/${e.total} match · round ${e.round}`
   if (id === 'verify' && e.phase) return String(e.phase)
@@ -41,6 +45,7 @@ function detail(id: string, e?: PipelineEvent): string {
   if (id === 'compile' && e.round) return `round ${e.round}`
   if (id === 'unit' && e.total != null) return `${e.passed}/${e.total} call sequences match`
   if (id === 'unit' && e.phase) return String(e.phase)
+  if (id === 'bridge' && e.module) return `${e.module}${e.status && typeof e.status === 'string' && e.status !== 'running' ? '' : ''}${e.phase ? ' · ' + e.phase : ''}`
   if (id === 'quality' && e.score != null) return `score ${e.score}/100 · ${e.clippy} clippy warnings`
   if (id === 'prepare' && e.note) return String(e.note)
   if (id === 'prepare' && e.units) return `${e.units} modules`

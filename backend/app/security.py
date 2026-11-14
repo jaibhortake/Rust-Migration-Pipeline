@@ -1,4 +1,5 @@
-"""Session cookies that expire, and a login rate limiter."""
+"""Optional login: with ADMIN_PASSWORD unset the tool is open (local use); with it set, every API call needs the
+signed, expiring session cookie. Plus a login rate limiter."""
 
 import hmac
 import time
@@ -18,6 +19,8 @@ def issue_token(username: str) -> str:
 
 
 def token_user(token: str | None, max_age: int | None = None) -> str | None:
+    if not settings.login_required:
+        return settings.admin_username
     if not token:
         return None
     try:

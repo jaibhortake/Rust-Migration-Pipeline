@@ -23,6 +23,21 @@ This project is built around those problems.
 | **6b. Function-level checks** | After the program-level check passes, an LLM writes a harness in the original language that calls individual functions and methods from stdin "call lines". The same harness is translated to Rust (built in a throwaway copy of the crate) and both are run on generated and mutated call sequences, with coverage. Catches bugs a whole-program run never reaches, and works for libraries with no `main`. | yes |
 | **7. Report** | Status, confidence, line and branch coverage, minimised failures, side-by-side diff. The download includes `MIGRATION_REPORT.md` and the recorded tests as a **`cargo test` regression suite**. | no |
 
+### What makes it different from "ask an LLM to convert it"
+- **Per-function translation.** A compilable skeleton of the whole module is written first (types, signatures, `todo!()` bodies);
+  then one function or class at a time is filled in, with `cargo check` after each and a repair scoped to that item. Large files no
+  longer hit the model's output limit, and every repair is small.
+- **Compiler first, model second.** rustc's own machine-applicable suggestions and known import fixes are applied before any LLM repair.
+- **Undefined behaviour in the original is detected.** C++ originals are also built with AddressSanitizer and UBSan; test inputs on which
+  the original itself misbehaves are set aside and reported, so a mismatch is never blamed on the translation when the reference is garbage.
+- **Analysis feeds testing.** Every hazard the static analysis finds (floor division, overflow, ordering, `round`, ...) steers both the test
+  prompts and the mutation fuzzer toward the inputs that expose it (negative operands, 2^63 values, repeated keys, halfway floats).
+- **Incremental migration bridges.** For the modules other code depends on, a bridge is generated and tested: a PyO3 extension module for
+  Python, or a C ABI + generated header implementation for C++. The original program keeps running with just that module replaced by Rust,
+  so a team can migrate module by module in production. The bridges ship in the zip under `bridges/`.
+- **Multi-provider LLM chain.** Claude (official SDK, with server-side refusal fallbacks), Groq and a local Ollama model, tried in order.
+  Missing keys are simply skipped. Test-input generation prefers the local model.
+
 ### Also built in
 - **Programs that read no input** are detected: test generation is skipped, the single deterministic run is compared once, and the UI says so.
 - **Qwen for cheap steps**: seed test-input generation goes to a local Ollama model when available (about 15 tokens/s on a 4 GB laptop GPU), and falls back to Groq if it is missing or slow. Set `CHEAP_LLM=groq` to turn it off.
@@ -54,12 +69,12 @@ Uploaded code and generated Rust are compiled and run **only inside Docker conta
 - one container per job, removed afterwards; leftovers are removed when the server starts
 
 Crates allowed in generated code (`num-bigint`, `regex`, `serde_json`, `itertools`, …) are fetched when the image is built, and jobs build with `--offline`.
-`SANDBOX=local` exists for development without Docker and gives **no isolation**.
+Docker is the only execution environment: there is deliberately no mode that runs uploaded code on the host.
 
 Other hardening:
 - signed session cookies that expire (`httponly`, `samesite=strict`, optional `secure`)
 - rate-limited login with constant-time password comparison
-- the server refuses to start with an empty password or a weak secret
+- optional login (set ADMIN_PASSWORD); the server refuses to start with a password but a weak secret
 - upload size and file-count limits
 - zip-slip and zip-bomb checks
 - an allowlist for crates
@@ -71,7 +86,7 @@ Requires [uv](https://docs.astral.sh/uv/), Node.js 20+, and Docker Desktop (runn
 
 ```powershell
 powershell -File scripts\setup.ps1   # .env, Python deps, frontend build, sandbox image (~1.5 GB)
-# edit .env: GROQ_API_KEY, ADMIN_PASSWORD, SESSION_SECRET (16+ random chars)
+# edit .env: add ANTHROPIC_API_KEY and/or GROQ_API_KEY (or run Ollama); login is optional (ADMIN_PASSWORD)
 powershell -File scripts\start.ps1   # http://127.0.0.1:8280
 ```
 

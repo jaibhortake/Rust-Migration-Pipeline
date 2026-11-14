@@ -32,7 +32,16 @@ from app.sandbox import make_sandbox
 
 SAMPLES = ROOT / "samples"
 OUT = ROOT / "backend" / "benchmark_results.json"
-ABLATIONS = {"no-contract": "contract", "no-targeting": "targeting", "no-minimize": "minimize", "no-repair": "repair", "no-unit": "unit"}
+ABLATIONS = {
+    "no-contract": "contract",
+    "no-targeting": "targeting",
+    "no-minimize": "minimize",
+    "no-repair": "repair",
+    "no-unit": "unit",
+    "no-items": "items",
+    "no-ub": "ub",
+    "no-bridge": "bridge",
+}
 
 
 def collect() -> list[tuple[str, str, dict[str, str]]]:
@@ -48,9 +57,7 @@ def collect() -> list[tuple[str, str, dict[str, str]]]:
 
 async def baseline(files: dict[str, str], language: str, tests: list[dict]) -> dict:
     src = "\n\n".join(f"// ===== {p}\n{t}" for p, t in files.items())
-    text = await chat(
-        [{"role": "system", "content": prompts.BASELINE_SYSTEM}, {"role": "user", "content": f"Language: {language}\n\n{src}"}]
-    )
+    text = await chat([{"role": "system", "content": prompts.BASELINE_SYSTEM}, {"role": "user", "content": f"Language: {language}\n\n{src}"}])
     WORKSPACE.mkdir(exist_ok=True)
     d = Path(tempfile.mkdtemp(dir=WORKSPACE))
     sb = make_sandbox(d)
@@ -136,8 +143,7 @@ async def main() -> None:
         p, b = row["pipeline"], row["baseline"]
         abl = " ".join(f"{k}={v['status'][:4]}" for k, v in row["ablations"].items())
         print(
-            f"{name:<30} full {p['status']:<14} {p['tests_passed']}/{p['tests_total']} cov {p.get('line_coverage')}  "
-            f"baseline {b['status']:<12} {abl}",
+            f"{name:<30} full {p['status']:<14} {p['tests_passed']}/{p['tests_total']} cov {p.get('line_coverage')}  baseline {b['status']:<12} {abl}",
             flush=True,
         )
 

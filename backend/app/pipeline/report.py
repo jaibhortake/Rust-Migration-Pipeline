@@ -45,9 +45,7 @@ def report_markdown(name: str, project: dict, res: dict) -> str:
         lines.append("- The program reads no input, so its behaviour is a single deterministic run (compared once).")
     unc = ev.get("uncovered") or {}
     if unc:
-        lines.append(
-            "- Never-executed lines (review by hand): " + "; ".join(f"{f}: {', '.join(map(str, ls[:20]))}" for f, ls in unc.items())
-        )
+        lines.append("- Never-executed lines (review by hand): " + "; ".join(f"{f}: {', '.join(map(str, ls[:20]))}" for f, ls in unc.items()))
     if q:
         lines += [
             "",
@@ -74,10 +72,33 @@ def report_markdown(name: str, project: dict, res: dict) -> str:
             "|---|---|---|---|---|",
         ]
         lines += [
-            f"| {r['kind']} | {r['name']} | {r['expected']} | {'yes' if r['followed'] else 'NO'} | "
-            f"{r.get('where') or r.get('detail') or ''} |"
+            f"| {r['kind']} | {r['name']} | {r['expected']} | {'yes' if r['followed'] else 'NO'} | {r.get('where') or r.get('detail') or ''} |"
             for r in ct["rows"]
         ]
+    ub = res.get("ub") or {}
+    if ub.get("inputs"):
+        lines += [
+            "",
+            "## Undefined behaviour in the ORIGINAL program",
+            f"{ub['inputs']} generated input(s) made the original program (built with AddressSanitizer + UBSan) hit undefined "
+            "behaviour. They were set aside: no translation can be judged against them, and the original code should be fixed.",
+            *[f"- `{e['report']}`" for e in ub.get("examples", [])],
+        ]
+    if res.get("items"):
+        lines += ["", "## Per-item translation (function / class level)", "| module | item | kind | status | repairs |", "|---|---|---|---|---|"]
+        for unit, its in res["items"].items():
+            lines += [f"| {unit} | {i['id']} | {i['kind']} | {i['status']} | {i['fixes']} |" for i in its]
+    if res.get("attempts", {}).get("auto_fixes"):
+        lines.append(f"- {res['attempts']['auto_fixes']} compile error(s) were fixed from rustc's own suggestions, without the LLM.")
+    if res.get("bridges"):
+        lines += [
+            "",
+            "## Incremental-migration bridges",
+            "Modules that can be swapped into the ORIGINAL program one at a time (see `bridges/<module>/`):",
+            "| module | verdict | tests through the bridge |",
+            "|---|---|---|",
+        ]
+        lines += [f"| {b['unit']} | {b['status']} | {b.get('tests_passed', '-')}/{b.get('tests_total', '-')} |" for b in res["bridges"]]
     mods = res.get("modules") or []
     if mods:
         lines += ["", "## Modules (in migration order)", "| module | source | rust | status | compile fixes |", "|---|---|---|---|---|"]

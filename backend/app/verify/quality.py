@@ -34,9 +34,7 @@ def parse_clippy(stdout: str) -> list[dict]:
         spans = [s for s in m.get("spans", []) if s.get("is_primary")]
         if not spans or not code:
             continue
-        out.append(
-            {"lint": code, "message": m.get("message", ""), "file": spans[0].get("file_name", ""), "line": spans[0].get("line_start", 0)}
-        )
+        out.append({"lint": code, "message": m.get("message", ""), "file": spans[0].get("file_name", ""), "line": spans[0].get("line_start", 0)})
     return out
 
 

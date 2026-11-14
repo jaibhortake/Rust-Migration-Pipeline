@@ -26,12 +26,17 @@ from app.config import ROOT, settings
 from app.llm.client import LLMError, Usage, chat
 from app.mapping.libraries import crates_for
 from app.pipeline import prompts
+from app.pipeline.bridge import BridgeBuilder
 from app.pipeline.explain import contract_adherence, explain
+from app.pipeline.translate import ItemLog, item_prompt, markers_for_item, plan_items, replace_marked, todo_count, use_items
 from app.pipeline.unit import UnitVerifier
 from app.sandbox import RunResult, Sandbox, SandboxError, make_sandbox
 from app.verify.coverage import Coverage, parse_coveragepy, parse_gcov_dir
-from app.verify.fuzz import minimize, mutations
+from app.verify.fuzz import hazard_hints, minimize, mutations
 from app.verify.quality import parse_clippy, score
+from app.verify.rustfix import apply_compiler_suggestions, apply_known_rewrites, parse_messages
+
+SANITIZER_RE = re.compile(r"runtime error:|ERROR: AddressSanitizer|ERROR: LeakSanitizer|UndefinedBehaviorSanitizer")
 
 Emit = Callable[[str, str, dict], Awaitable[None]]
 WORKSPACE = ROOT / "workspace"
@@ -111,11 +116,7 @@ def public_api(rust: str, limit: int = 60) -> str:
 
 
 def with_mods(main_rs: str, mods: list[str]) -> str:
-    body = (
-        "\n".join(ln for ln in main_rs.splitlines() if not re.match(rf"\s*(pub\s+)?mod\s+({'|'.join(map(re.escape, mods))})\s*;", ln))
-        if mods
-        else main_rs
-    )
+    body = "\n".join(ln for ln in main_rs.splitlines() if not re.match(rf"\s*(pub\s+)?mod\s+({'|'.join(map(re.escape, mods))})\s*;", ln)) if mods else main_rs
     lines = body.splitlines()
     i = 0
     while i < len(lines) and (lines[i].startswith("#![") or not lines[i].strip() or lines[i].startswith("//!")):
@@ -164,7 +165,12 @@ class Migration:
         self.rust: dict[str, str] = {}  # "src/x.rs" -> code
         self.modules: list[dict] = []
         self.failures: list[dict] = []
-        self.counters = {"module_fixes": 0, "verify_rounds": 0, "refine_accepted": False}
+        self.counters = {"module_fixes": 0, "verify_rounds": 0, "refine_accepted": False, "auto_fixes": 0, "item_fixes": 0}
+        self.items: dict[str, list[dict]] = {}  # unit -> per-item log
+        self.ub_bin = False
+        self.cargo_lock = asyncio.Lock()
+        self.item_lock = asyncio.Lock()
+        self.ub_cases: list[dict] = []
         self.result: dict = {"status": "failed", "message": ""}
         self.orig_seconds = 0.0
         if self.resume.get("cases"):  # restore what an interrupted run already established
@@ -275,7 +281,29 @@ class Migration:
         if not r.ok:
             return r
         r = await self.sb.run([*base, "-O2", *sources, "-o", "plain_bin"], "orig", timeout=settings.build_timeout_s)
-        return None if r.ok else r
+        if not r.ok:
+            return r
+        # A third build with AddressSanitizer + UBSan: a test on which the ORIGINAL has undefined behaviour cannot
+        # be used to judge the translation (any output is "correct"), so those inputs are set aside and reported.
+        if not settings.off("ub"):
+            u = await self.sb.run(
+                [*base, "-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", *sources, "-o", "ub_bin"],
+                "orig",
+                timeout=settings.build_timeout_s,
+            )
+            self.ub_bin = u.ok
+        return None
+
+    async def check_ub(self, stdin: str) -> str:
+        """First sanitizer report line if the original has undefined behaviour on this input, else ''."""
+        if not self.ub_bin:
+            return ""
+        r = await self.sb.run(["./ub_bin"], "orig", stdin)
+        m = SANITIZER_RE.search(r.stderr)
+        if not m:
+            return ""
+        line = r.stderr[max(0, r.stderr.rfind("\n", 0, m.start()) + 1) :].splitlines()[0]
+        return re.sub(r"^/work/orig/", "", line.strip())[:300]
 
     async def _orig_fail(self, r: RunResult) -> bool:
         await self.emit("build_original", "failed", {"errors": r.stderr[-2000:]})
@@ -300,14 +328,10 @@ class Migration:
             return await self.sb.run(["python3", entry], "orig", stdin), None
         js = self.d / "cov" / "c.json"
         js.unlink(missing_ok=True)
-        r = await self.sb.run(
-            ["python3", "-m", "coverage", "run", "--branch", f"--data-file={self.sb.scratch}/covdata", entry], "orig", stdin
-        )
+        r = await self.sb.run(["python3", "-m", "coverage", "run", "--branch", f"--data-file={self.sb.scratch}/covdata", entry], "orig", stdin)
         if not r.ok:
             return r, None
-        await self.sb.run(
-            ["python3", "-m", "coverage", "json", f"--data-file={self.sb.scratch}/covdata", "-o", "../cov/c.json", "-q"], "orig"
-        )
+        await self.sb.run(["python3", "-m", "coverage", "json", f"--data-file={self.sb.scratch}/covdata", "-o", "../cov/c.json", "-q"], "orig")
         return r, parse_coveragepy(js, files)
 
     # ---- stage 2: coverage-guided differential test generation
@@ -342,6 +366,17 @@ class Migration:
             await self.emit("tests", "failed", {"errors": "the original program failed when run"})
             self.result["message"] = "the original program failed or timed out when run"
             return False
+        ub = await self.check_ub("")
+        if ub:
+            self.ub_cases.append({"stdin": "", "report": ub})
+            await self.emit("tests", "failed", {"errors": f"undefined behaviour in the original: {ub}"})
+            self.result["message"] = "the original program has undefined behaviour on every test input"
+            return False
+        await self.emit(
+            "tests",
+            "ok",
+            {"count": 1, "line_coverage": round(self.total_cov.line_rate, 3), "no_input": True, "ub_inputs": 0},
+        )
         return True
 
     async def generate_tests(self) -> bool:
@@ -350,8 +385,11 @@ class Migration:
         await self.emit("tests", "running", {"phase": "seed inputs"})
         runs = [0]
         listing = self._source_listing()
+        hazards = [r["rule"] for r in self.assessment.get("risks", [])]
+        hints = hazard_hints(hazards)
+        focus = ("\nStatic analysis found these hazards; include inputs that exercise them:\n- " + "\n- ".join(hints)) if hints else ""
         for attempt in range(3):
-            text = await self.ask(prompts.TESTS_SYSTEM, f"Program ({self.project.language}):\n{listing}", variant=attempt, cheap=True)
+            text = await self.ask(prompts.TESTS_SYSTEM, f"Program ({self.project.language}):\n{listing}{focus}", variant=attempt, cheap=True)
             inputs = parse_json_list(text) or []
             for s in inputs[:14]:
                 await self._try_input(s, "llm", False, runs)
@@ -371,7 +409,7 @@ class Migration:
                 break
             seed = seeds[i % len(seeds)]
             i += 1
-            for m in mutations(seed, rng, 3):
+            for m in mutations(seed, rng, 3, hazards):
                 if await self._try_input(m, "mutation", True, runs):
                     seeds.append(m)
             if i > len(seeds) * 3:
@@ -403,17 +441,23 @@ class Migration:
                 self.flaky += 1
                 continue
             self.orig_seconds += r.seconds
+            ub = await self.check_ub(c["stdin"])
+            if ub:  # the original's behaviour is undefined here: no translation can be judged against it
+                self.ub_cases.append({"stdin": c["stdin"][:1000], "report": ub})
+                continue
             kept.append(c)
         self.cases = kept
+        if not self.cases and self.ub_cases:
+            await self.emit("tests", "failed", {"errors": f"the original has undefined behaviour on every input: {self.ub_cases[0]['report']}"})
+            self.result["message"] = "the original program has undefined behaviour on every test input"
+            return False
         if not self.cases:
             await self.emit("tests", "failed", {"errors": "outputs are not deterministic"})
             self.result["message"] = "the original program's output is not deterministic"
             return False
         if not any(norm(c["expected"]) for c in self.cases):
             await self.emit("tests", "failed", {"errors": "the original program prints nothing on any input"})
-            self.result["message"] = (
-                "the original program prints nothing on every input, so there is nothing to compare: equivalence cannot be checked"
-            )
+            self.result["message"] = "the original program prints nothing on every input, so there is nothing to compare: equivalence cannot be checked"
             return False
         await self.emit(
             "tests",
@@ -424,6 +468,7 @@ class Migration:
                 "branch_coverage": None if self.total_cov.branch_rate is None else round(self.total_cov.branch_rate, 3),
                 "flaky_dropped": self.flaky,
                 "no_input": self.no_input,
+                "ub_inputs": len(self.ub_cases),
             },
         )
         return True
@@ -474,6 +519,43 @@ class Migration:
             cmd.append("--offline")
         return await self.sb.run(cmd, cwd, timeout=settings.build_timeout_s)
 
+    async def _autofix(self, check: bool) -> bool:
+        """Compiler-first repair: apply rustc's machine-applicable suggestions and known import fixes. True if edited."""
+        cmd = ["cargo", "check" if check else "build", "--release", "--message-format=json", "--color", "never"]
+        if self.sb.name == "docker":
+            cmd.append("--offline")
+        r = await self.sb.run(cmd, "rust", timeout=settings.build_timeout_s)
+        msgs = parse_messages(r.stdout)
+        files = dict(self.rust)
+        n = len(apply_compiler_suggestions(files, msgs).applied) + len(apply_known_rewrites(files, msgs).applied)
+        if not n:
+            return False
+        self.rust.update({k: v for k, v in files.items() if v != self.rust.get(k)})
+        self.counters["auto_fixes"] += n
+        await self.emit("translate", "running", {"module": "autofix", "note": f"{n} compiler suggestion(s) applied without the LLM"})
+        self._write_rust()
+        return True
+
+    async def _check_unit(self, target: str) -> tuple[bool, str]:
+        """cargo check; only errors located in `target` count (other modules may still be mid-translation)."""
+        async with self.cargo_lock:
+            self._assemble(partial=target != "src/main.rs")
+            self._write_rust()
+            cmd = ["cargo", "check", "--release", "--message-format=json", "--color", "never"]
+            if self.sb.name == "docker":
+                cmd.append("--offline")
+            r = await self.sb.run(cmd, "rust", timeout=settings.build_timeout_s)
+        mine = []
+        for m in parse_messages(r.stdout):
+            if m.get("level") != "error":
+                continue
+            spans = [s for s in m.get("spans", []) if s.get("is_primary")]
+            if any(s.get("file_name") == target for s in spans) or not spans:
+                mine.append(m.get("rendered") or m.get("message", ""))
+        if r.ok or not mine:
+            return True, ""
+        return False, chr(10).join(mine)[-5000:]
+
     def _write_rust(self) -> None:
         src = self.d / "rust" / "src"
         if src.exists():
@@ -488,9 +570,7 @@ class Migration:
             self.rust["src/main.rs"] = "#![allow(dead_code, unused_imports)]\nfn main() {}\n"
         self.rust["src/main.rs"] = with_mods(self.rust["src/main.rs"], mods)
 
-    async def _compile_fix(
-        self, label: str, default_path: str, attempts: int, check: bool, paths: list[str] | None = None
-    ) -> tuple[bool, RunResult]:
+    async def _compile_fix(self, label: str, default_path: str, attempts: int, check: bool, paths: list[str] | None = None) -> tuple[bool, RunResult]:
         r = RunResult(1, "", "")
         history: list[dict] = []
         for attempt in range(attempts + 1):
@@ -500,6 +580,16 @@ class Migration:
                 return True, r
             if re.search(r"linker|ld returned|cannot find -l|failed to select a version|no matching package", r.stderr):
                 return False, r  # environment problem: asking the model to "fix" it wastes calls
+            fixed = False
+            for _ in range(2):
+                if not await self._autofix(check):
+                    break
+                r = await self._cargo("check" if check else "build")
+                if r.ok:
+                    fixed = True
+                    break
+            if fixed:
+                return True, r
             if attempt == attempts:
                 break
             self.counters["module_fixes"] += 1
@@ -509,11 +599,7 @@ class Migration:
                 {"module": label, "fix_attempt": attempt + 1, "errors": r.stderr[-1200:]},
             )
             user = prompts.FIX_COMPILE.format(errors=r.stderr[-5000:])
-            ctx = "\n\n".join(
-                f"```rust\n// file: {p}\n{t}```"
-                for p, t in self.rust.items()
-                if p == default_path or p in (paths or ()) or p == "src/main.rs"
-            )
+            ctx = "\n\n".join(f"```rust\n// file: {p}\n{t}```" for p, t in self.rust.items() if p == default_path or p in (paths or ()) or p == "src/main.rs")
             text = await self.ask(prompts.TRANSLATE_SYSTEM.format(lang=self._lang), ctx + "\n\n" + user, history)
             history = (history + [{"role": "user", "content": user}, {"role": "assistant", "content": text}])[-4:]
             for p, t in extract_files(text, default_path).items():
@@ -544,12 +630,102 @@ class Migration:
         out.append([[entry]])
         return out
 
+    async def _translate_items(self, uid: str, u: dict, target: str, is_entry: bool, done: list[str], system: str) -> dict | None:
+        """Skeleton first, then one function/class at a time with a compile check after each. None = fall back to
+        translating the whole file in one call."""
+        files_src = {f: self.project.files[f] for f in u["files"]}
+        source = (chr(10) * 2).join(f"// ===== {f}{chr(10)}{t}" for f, t in files_src.items())[:MAX_SOURCE_CHARS]
+        contract = self._contract(u, done)
+        task = prompts.SKELETON_TASK.format(
+            lang=self._lang,
+            unit=uid,
+            files=", ".join(u["files"]),
+            target=target,
+            role=prompts.ROLE_ENTRY if is_entry else prompts.ROLE_MODULE,
+            contract=contract,
+            source=source,
+        )
+        await self.emit("translate", "running", {"module": uid, "target": target, "phase": "skeleton"})
+        skeleton = extract_block(await self.ask(system, task))
+        self.rust[target] = skeleton
+        ok, err = await self._check_unit(target)
+        for _ in range(settings.max_item_fix_attempts):
+            if ok:
+                break
+            self.counters["item_fixes"] += 1
+            fix = await self.ask(
+                system,
+                f"```rust{chr(10)}// file: {target}{chr(10)}{self.rust[target]}```{chr(10)}{chr(10)}" + prompts.FIX_COMPILE.format(errors=err),
+            )
+            self.rust[target] = extract_files(fix, target).get(target) or self.rust[target]
+            ok, err = await self._check_unit(target)
+        if not ok:
+            return None
+        logs: list[ItemLog] = []
+        implemented: list[str] = []
+        for it in plan_items(self.project.language, files_src):
+            if it.kind == "globals":
+                continue
+            marks = markers_for_item(self.rust[target], it)
+            if not marks or todo_count(self.rust[target]) == 0:
+                logs.append(ItemLog(it.id, it.kind, "skipped", note="no function bodies to write"))
+                continue
+            await self.emit("translate", "running", {"module": uid, "target": target, "item": it.id})
+            prompt = item_prompt(self._lang, uid, it, self.rust[target], implemented, contract)
+            new_text, replaced, _ = replace_marked(self.rust[target], extract_block(await self.ask(system, prompt)))
+            log = ItemLog(it.id, it.kind, marked=replaced)
+            if not replaced:
+                log.status, log.note = "failed", "the reply contained no recognisable functions"
+                logs.append(log)
+                continue
+            previous, self.rust[target] = self.rust[target], new_text
+            ok, err = await self._check_unit(target)
+            while not ok and log.fixes < settings.max_item_fix_attempts:
+                log.fixes += 1
+                self.counters["item_fixes"] += 1
+                from app.pipeline.translate import marked_functions
+
+                cur = marked_functions(self.rust[target])
+                code = (chr(10) * 2).join(self.rust[target][s:e] for n, (s, e) in cur.items() if n in replaced)
+                fix = await self.ask(
+                    system,
+                    f"Current functions of item {it.id}:{chr(10)}```rust{chr(10)}{code}{chr(10)}```{chr(10)}{chr(10)}"
+                    + prompts.FIX_ITEM.format(item=it.id, errors=err),
+                )
+                new_text, again, _ = replace_marked(self.rust[target], extract_block(fix))
+                if again:
+                    self.rust[target] = new_text
+                ok, err = await self._check_unit(target)
+            if ok:
+                log.status = "fixed" if log.fixes else "done"
+                implemented.append(it.id)
+            else:
+                self.rust[target] = previous  # keep the compiling skeleton; the crate-level repair handles it
+                log.status, log.note = "failed", err.strip().splitlines()[0][:160] if err.strip() else "does not compile"
+            logs.append(log)
+        from dataclasses import asdict
+
+        self.items[uid] = [asdict(x) for x in logs]
+        return {
+            "id": uid,
+            "files": u["files"],
+            "rust": target,
+            "status": "translated",
+            "fixes": sum(x.fixes for x in logs),
+            "items": len(logs),
+        }
+
     async def _translate_unit(self, uid: str, units: dict, entry: str, done: list[str], sem: asyncio.Semaphore) -> dict:
         u = units[uid]
         is_entry = uid == entry
         target = "src/main.rs" if is_entry else f"src/{uid}.rs"
         system = prompts.TRANSLATE_SYSTEM.format(lang=self._lang)
         async with sem:
+            if use_items(self.project.language, {f: self.project.files[f] for f in u["files"]}):
+                async with self.item_lock:  # item translation checks the whole crate: one big unit at a time
+                    mod = await self._translate_items(uid, u, target, is_entry, done, system)
+                if mod is not None:
+                    return mod
             await self.emit("translate", "running", {"module": uid, "target": target})
             source = chr(10).join(f"// ===== {f}{chr(10)}{self.project.files[f]}" for f in u["files"])[:MAX_SOURCE_CHARS]
             task = prompts.MODULE_TASK.format(
@@ -593,9 +769,7 @@ class Migration:
             before = self.counters["module_fixes"]
             self._assemble(partial=True)
             label = ",".join(uids)
-            ok, r = await self._compile_fix(
-                label, f"src/{uids[-1]}.rs", settings.max_module_fix_attempts, check=True, paths=[f"src/{u}.rs" for u in uids]
-            )
+            ok, r = await self._compile_fix(label, f"src/{uids[-1]}.rs", settings.max_module_fix_attempts, check=True, paths=[f"src/{u}.rs" for u in uids])
             for m in self.modules:
                 if m["id"] in uids:
                     m["status"] = "compiles" if ok else "failed"
@@ -639,16 +813,12 @@ class Migration:
                     passed += 1
                     numeric += verdict == "numeric"
                     continue
-                actual = (
-                    "(timed out)" if rr.timed_out else rr.stdout + (f"\n[exit {rr.returncode}] {rr.stderr[-300:]}" if rr.returncode else "")
-                )
+                actual = "(timed out)" if rr.timed_out else rr.stdout + (f"\n[exit {rr.returncode}] {rr.stderr[-300:]}" if rr.returncode else "")
                 if len(self.failures) < 3:
                     self.failures.append({"stdin": c["stdin"][:2000], "expected": c["expected"][:2000], "actual": actual[:2000]})
                 first_fail = first_fail or c
             self.passed, self.numeric, self.rust_seconds = passed, numeric, rust_s
-            await self.emit(
-                "verify", "ok" if passed == len(self.cases) else "failed", {"passed": passed, "total": len(self.cases), "round": rnd + 1}
-            )
+            await self.emit("verify", "ok" if passed == len(self.cases) else "failed", {"passed": passed, "total": len(self.cases), "round": rnd + 1})
             if passed == len(self.cases):
                 return True
             if rnd == rounds:
@@ -667,12 +837,8 @@ class Migration:
             o, _ = await self.run_original(small, coverage=False)
             rr = await self.run_rust(small)
             self.failures[0]["minimized"] = small[:2000]
-            hints = "\n".join(f"Hint: {r['title']}: {r['strategy']}" for r in self.assessment.get("risks", []) if r["severity"] != "low")[
-                :2000
-            ]
-            user = prompts.FIX_MISMATCH.format(
-                stdin=small[:2000], expected=o.stdout[:2000], actual=(rr.stdout or rr.stderr)[:2000], hints=hints
-            )
+            hints = "\n".join(f"Hint: {r['title']}: {r['strategy']}" for r in self.assessment.get("risks", []) if r["severity"] != "low")[:2000]
+            user = prompts.FIX_MISMATCH.format(stdin=small[:2000], expected=o.stdout[:2000], actual=(rr.stdout or rr.stderr)[:2000], hints=hints)
             ctx = "\n\n".join(f"```rust\n// file: {p}\n{t}```" for p, t in self.rust.items())[:MAX_SOURCE_CHARS]
             try:
                 text = await self.ask(system, f"Current crate:\n{ctx}\n\nOriginal program:\n{self._source_listing()}\n\n{user}", history)
@@ -704,9 +870,7 @@ class Migration:
                 saved = dict(self.rust)
                 listing = "\n".join(f"{w['file']}:{w['line']} {w['lint']}: {w['message']}" for w in warnings[:25])
                 ctx = "\n\n".join(f"```rust\n// file: {p}\n{t}```" for p, t in self.rust.items())[:MAX_SOURCE_CHARS]
-                text = await self.ask(
-                    prompts.TRANSLATE_SYSTEM.format(lang=self._lang), ctx + "\n\n" + prompts.REFINE_CLIPPY.format(warnings=listing)
-                )
+                text = await self.ask(prompts.TRANSLATE_SYSTEM.format(lang=self._lang), ctx + "\n\n" + prompts.REFINE_CLIPPY.format(warnings=listing))
                 changed = extract_files(text)
                 if changed:
                     self.rust.update(changed)
@@ -775,6 +939,8 @@ class Migration:
             equivalent = await self.verify()
             if equivalent and settings.unit_tests and not settings.off("unit"):
                 self.result["unit"] = await UnitVerifier(self).run()
+            if equivalent and settings.bridges and not settings.off("bridge"):
+                self.result["bridges"] = await BridgeBuilder(self).run()
             if self.result.get("status") != "compile_failed":
                 quality = await self.quality(equivalent)
                 self.result["status"] = "equivalent" if equivalent else "partial"
@@ -829,13 +995,14 @@ class Migration:
                     "original_s": round(self.orig_seconds, 3),
                     "rust_s": round(self.rust_seconds, 3),
                     "ratio": round(speed, 2) if speed else None,
-                    "note": "Wall time per run includes the sandbox's process start-up, which is the same "
-                    "for both; small programs are dominated by it.",
+                    "note": "Wall time per run includes the sandbox's process start-up, which is the same for both; small programs are dominated by it.",
                 },
                 "attempts": self.counters,
                 "usage": self.usage.to_dict(),
                 "tests": self.cases[: settings.max_tests],
                 "contract": contract_adherence(self.mappings, self.rust),
+                "items": self.items,
+                "ub": {"inputs": len(self.ub_cases), "examples": self.ub_cases[:3], "checked": self.ub_bin},
                 "sandbox": self.sb.name,
                 "seconds": round(time.monotonic() - t0, 1),
             }

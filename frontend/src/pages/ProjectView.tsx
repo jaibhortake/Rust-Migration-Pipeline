@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, openWs, type Job, type Project } from '../api'
-import { Badge, Button, cx, Icon, Spinner, statusMeta } from '../components/ui'
+import { Badge, Button, cx, Hint, Icon, Spinner, statusMeta } from '../components/ui'
 import type { Theme } from '../hooks'
 import Assessment from './Assessment'
 import Mappings from './Mappings'
@@ -8,11 +8,11 @@ import Migrate from './Migrate'
 import Report from './Report'
 
 type Tab = 'assessment' | 'mappings' | 'migrate' | 'report'
-const STEPS: { id: Tab; label: string; hint: string }[] = [
-  { id: 'assessment', label: 'Assessment', hint: 'static analysis' },
-  { id: 'mappings', label: 'Mappings', hint: 'review the contract' },
-  { id: 'migrate', label: 'Migrate', hint: 'translate & verify' },
-  { id: 'report', label: 'Report', hint: 'evidence & code' },
+const STEPS: { id: Tab; label: string; hint: string; help: string }[] = [
+  { id: 'assessment', label: 'Assess', hint: 'what is in the code', help: 'This is a free, instant analysis; no AI has been used yet. It shows how the code is structured, which constructs are risky to move to Rust, and how hard the job is.' },
+  { id: 'mappings', label: 'Plan', hint: 'how it maps to Rust', help: 'The migration contract: how each class, library and type becomes Rust. Every file is translated under the same rules. Change anything you disagree with, then save.' },
+  { id: 'migrate', label: 'Migrate', hint: 'translate and check', help: 'Modules are translated in dependency order, function by function, and each is compiled before the next. Then the Rust is run against the real original program on generated inputs.' },
+  { id: 'report', label: 'Review', hint: 'evidence and code', help: 'What was proven and what was not: test matches, coverage of the original, undefined-behaviour findings, code quality, and the Rust itself.' },
 ]
 
 export default function ProjectView({ id, tab, theme, go, onError, onChanged }: {
@@ -63,47 +63,56 @@ export default function ProjectView({ id, tab, theme, go, onError, onChanged }: 
 
   if (!project) return (
     <div className="mx-auto max-w-7xl space-y-4 p-6">
-      <div className="skeleton h-8 w-64" /><div className="skeleton h-12" />
+      <div className="skeleton h-8 w-64" /><div className="skeleton h-14" />
       <div className="grid grid-cols-3 gap-3"><div className="skeleton h-24" /><div className="skeleton h-24" /><div className="skeleton h-24" /></div>
       <div className="skeleton h-80" />
     </div>
   )
 
   const status = job?.status ?? 'new'
-  const done: Record<Tab, boolean> = { assessment: true, mappings: true, migrate: !!job && status !== 'running', report: !!job?.result?.files }
+  const hasReport = !!job?.result?.files
+  const idx = STEPS.findIndex(s => s.id === active)
+  const reached = (s: Tab) => s === 'assessment' || s === 'mappings' || (s === 'migrate' && true) || (s === 'report' && hasReport)
+  const next = STEPS[idx + 1]
+  const blocked = project.assessment.summary.blockers.length > 0
 
   return (
     <div className="mx-auto max-w-7xl space-y-5 p-4 sm:p-6">
       <div className="flex flex-wrap items-center gap-3 animate-fade-in">
-        <h1 className="text-2xl font-semibold tracking-tight">{project.name}</h1>
+        <a href="#/" className="text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100">Projects</a><span className="text-zinc-300">/</span>
+        <h1 className="text-xl font-semibold tracking-tight">{project.name}</h1>
         <Badge>{project.language === 'cpp' ? 'C++' : 'Python'}</Badge>
         <Badge tone={statusMeta[status]?.tone}>{status === 'running' && <Spinner className="h-3 w-3" />}{statusMeta[status]?.label}</Badge>
-        <div className="ml-auto flex gap-2">
-          <Button variant="ghost" size="sm" onClick={async () => {
-            if (!confirm(`Delete project "${project.name}" and its migrations?`)) return
-            try { await api.remove(id); onChanged(); go('') } catch (e) { onError(e) }
-          }}>{Icon.trash}Delete</Button>
-          {active !== 'migrate' && status !== 'running' && <Button variant="primary" onClick={() => go(`p/${id}/migrate`)}>{Icon.play}{job ? 'Migrate again' : 'Migrate'}</Button>}
-        </div>
+        <Button variant="ghost" size="sm" className="ml-auto" onClick={async () => {
+          if (!confirm(`Delete project "${project.name}" and its migrations?`)) return
+          try { await api.remove(id); onChanged(); go('') } catch (e) { onError(e) }
+        }}>{Icon.trash}Delete</Button>
       </div>
 
-      <nav className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Migration steps">
-        {STEPS.map((s, i) => {
-          const isActive = s.id === active
-          const disabled = s.id === 'report' && !done.report
-          return (
-            <button key={s.id} disabled={disabled} onClick={() => go(`p/${id}/${s.id}`)}
-              className={cx('group flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-all disabled:opacity-40',
-                isActive ? 'border-brand-300 bg-white shadow-sm ring-4 ring-brand-500/10 dark:border-brand-500/50 dark:bg-zinc-900' : 'border-zinc-200 hover:border-zinc-300 hover:bg-white dark:border-zinc-800 dark:hover:bg-zinc-900')}>
-              <span className={cx('grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-semibold transition-colors',
-                isActive ? 'bg-brand-600 text-white' : done[s.id] && s.id !== 'assessment' && s.id !== 'mappings' ? 'bg-emerald-500 text-white' : 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300')}>
-                {s.id === 'migrate' && status === 'running' ? <Spinner className="h-3.5 w-3.5" /> : i + 1}
-              </span>
-              <span className="min-w-0"><span className="block text-sm font-medium">{s.label}</span><span className="block truncate text-xs text-zinc-500">{s.hint}</span></span>
-            </button>
-          )
-        })}
+      <nav aria-label="Migration steps" className="rounded-2xl border border-zinc-200 bg-white p-2 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60">
+        <ol className="grid grid-cols-2 gap-1 sm:grid-cols-4">
+          {STEPS.map((s, i) => {
+            const isActive = s.id === active
+            const finished = (s.id === 'migrate' && !!job && status !== 'running') || (s.id === 'report' && hasReport) || i < idx
+            const disabled = s.id === 'report' && !hasReport
+            return (
+              <li key={s.id}>
+                <button disabled={disabled} onClick={() => go(`p/${id}/${s.id}`)} aria-current={isActive ? 'step' : undefined}
+                  className={cx('flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-all disabled:opacity-40',
+                    isActive ? 'bg-brand-50 ring-1 ring-brand-200 dark:bg-brand-500/10 dark:ring-brand-500/30' : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/60')}>
+                  <span className={cx('grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-semibold transition-colors',
+                    isActive ? 'bg-brand-600 text-white' : finished && reached(s.id) ? 'bg-emerald-500 text-white' : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800')}>
+                    {s.id === 'migrate' && status === 'running' ? <Spinner className="h-3.5 w-3.5" /> : finished && !isActive ? Icon.check : i + 1}
+                  </span>
+                  <span className="min-w-0"><span className="block text-sm font-medium">{s.label}</span><span className="block truncate text-xs text-zinc-500">{s.hint}</span></span>
+                </button>
+              </li>
+            )
+          })}
+        </ol>
       </nav>
+
+      <Hint title={`Step ${idx + 1} of 4: ${STEPS[idx].label}`}>{STEPS[idx].help}</Hint>
 
       <div key={active} className="animate-fade-in">
         {active === 'assessment' && <Assessment project={project} theme={theme} />}
@@ -111,6 +120,17 @@ export default function ProjectView({ id, tab, theme, go, onError, onChanged }: 
         {active === 'migrate' && <Migrate project={project} job={job} starting={starting} onStart={() => start()} onResume={() => start(job?.id)} onReport={() => go(`p/${id}/report`)} />}
         {active === 'report' && <Report project={project} job={job} theme={theme} />}
       </div>
+
+      {next && next.id !== 'report' && (
+        <div className="flex items-center justify-between rounded-xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60">
+          <div className="text-sm text-zinc-600 dark:text-zinc-400">{blocked && active === 'assessment' ? 'Fix the blockers above before migrating.' : <>Next: <b className="text-zinc-900 dark:text-zinc-100">{next.label}</b>, {next.hint}.</>}</div>
+          {active === 'mappings' && !blocked ? (
+            <Button variant="primary" disabled={status === 'running' || starting} onClick={() => start()}>{starting ? <Spinner /> : Icon.play}Start migration</Button>
+          ) : (
+            <Button variant="primary" disabled={blocked && active === 'assessment'} onClick={() => go(`p/${id}/${next.id}`)}>{next.label}{Icon.arrow}</Button>
+          )}
+        </div>
+      )}
     </div>
   )
 }

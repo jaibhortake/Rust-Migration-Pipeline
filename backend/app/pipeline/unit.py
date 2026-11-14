@@ -143,9 +143,7 @@ class UnitVerifier:
         user = f"Language: {self.lang}\nCallables found: {', '.join(names)}\n{rules}\n\nProgram:\n{listing}"
         err = ""
         for attempt in range(2):
-            text = await m.ask(
-                prompts.HARNESS_SYSTEM, user + (f"\n\nYour previous harness failed:\n{err[-1500:]}" if err else ""), variant=attempt
-            )
+            text = await m.ask(prompts.HARNESS_SYSTEM, user + (f"\n\nYour previous harness failed:\n{err[-1500:]}" if err else ""), variant=attempt)
             from app.pipeline.runner import extract_block
 
             code = extract_block(text, r"cpp|c\+\+|python|py")
@@ -167,9 +165,7 @@ class UnitVerifier:
         full = f'#define main original_main\n#include "{entry_rel}"\n#undef main\n{code}\n'
         self.harness_src = code
         (orig / "migrator_harness.cpp").write_text(full, encoding="utf-8", newline="\n")
-        entry_files = (
-            set(m.assessment["graph"]["units"][m.assessment["graph"]["entry"]]["files"]) if m.assessment["graph"]["entry"] else set()
-        )
+        entry_files = set(m.assessment["graph"]["units"][m.assessment["graph"]["entry"]]["files"]) if m.assessment["graph"]["entry"] else set()
         others = [s for s in m.project.files if s.endswith(CPP_SOURCES) and s not in entry_files and s != entry_rel]
         base = getattr(m, "cpp_base", ["g++", "-std=c++20", "-I", "."])
         r = await self.sb.run(
@@ -196,14 +192,10 @@ class UnitVerifier:
             return r, parse_gcov_dir(obj, files)
         js = self.d / "cov" / "h.json"
         js.unlink(missing_ok=True)
-        r = await self.sb.run(
-            ["python3", "-m", "coverage", "run", "--branch", f"--data-file={self.sb.scratch}/hdata", "migrator_harness.py"], "orig", stdin
-        )
+        r = await self.sb.run(["python3", "-m", "coverage", "run", "--branch", f"--data-file={self.sb.scratch}/hdata", "migrator_harness.py"], "orig", stdin)
         if not r.ok:
             return r, None
-        await self.sb.run(
-            ["python3", "-m", "coverage", "json", f"--data-file={self.sb.scratch}/hdata", "-o", "../cov/h.json", "-q"], "orig"
-        )
+        await self.sb.run(["python3", "-m", "coverage", "json", f"--data-file={self.sb.scratch}/hdata", "-o", "../cov/h.json", "-q"], "orig")
         return r, parse_coveragepy(js, files)
 
     async def _record_cases(self) -> bool:
@@ -283,8 +275,7 @@ class UnitVerifier:
                 break
             fix = await m.ask(
                 prompts.TRANSLATE_SYSTEM.format(lang=m._lang),
-                f"Current src/harness.rs:\n```rust\n{self.rust_harness}```\n\nCrate API:\n{self._api()}\n\n"
-                + prompts.FIX_HARNESS.format(errors=err[-4000:]),
+                f"Current src/harness.rs:\n```rust\n{self.rust_harness}```\n\nCrate API:\n{self._api()}\n\n" + prompts.FIX_HARNESS.format(errors=err[-4000:]),
             )
             from app.pipeline.runner import extract_files
 

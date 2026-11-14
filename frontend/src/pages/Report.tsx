@@ -115,6 +115,42 @@ export default function Report({ project, job, theme }: { project: Project; job:
         </Card>
       )}
 
+      {r.ub && r.ub.checked && (
+        r.ub.inputs > 0 ? (
+          <Alert tone="amber">
+            <b>Undefined behaviour in your ORIGINAL program.</b> {r.ub.inputs} generated input(s) made it (built with AddressSanitizer + UBSan) read out of bounds or overflow.
+            Those inputs were set aside, since no translation can be judged against them, and the original code should be fixed.
+            {r.ub.examples.map((e, i) => <div key={i} className="mt-1 font-mono text-xs break-all">{e.report}</div>)}
+          </Alert>
+        ) : <Alert tone="blue">The original was also run under AddressSanitizer and UBSan on every test input: no undefined behaviour was found, so the recorded outputs are trustworthy references.</Alert>
+      )}
+
+      {r.items && Object.keys(r.items).length > 0 && (
+        <Card title="Function-by-function translation" pad={false}>
+          <div className="max-h-80 overflow-auto"><table className="w-full text-sm">
+            <thead className="sticky top-0 bg-white text-left text-xs text-zinc-500 dark:bg-zinc-900"><tr><th className="px-4 py-2 font-medium">Module</th><th className="font-medium">Item</th><th className="font-medium">Result</th><th className="px-4 font-medium">Repairs</th></tr></thead>
+            <tbody>{Object.entries(r.items).flatMap(([unit, its]) => its.map(it => (
+              <tr key={unit + it.id} className="border-t border-zinc-100 dark:border-zinc-800"><td className="px-4 py-1.5 font-mono text-xs">{unit}</td><td className="font-mono text-xs">{it.id}</td>
+                <td><Badge tone={it.status === 'done' ? 'green' : it.status === 'fixed' ? 'blue' : it.status === 'failed' ? 'red' : 'zinc'}>{it.status}</Badge></td><td className="px-4 tabular-nums">{it.fixes}</td></tr>
+            )))}</tbody>
+          </table></div>
+        </Card>
+      )}
+
+      {r.bridges && r.bridges.length > 0 && (
+        <Card title="Migrate one module at a time" action={<span className="text-xs text-zinc-500">included in the download under bridges/</span>}>
+          <p className="mb-3 text-sm text-zinc-600 dark:text-zinc-400">Companies rarely switch everything at once. Each bridge below lets your ORIGINAL program use the Rust version of one module while the rest stays {project.language === 'cpp' ? 'C++' : 'Python'}; it was built and run on the recorded tests.</p>
+          <ul className="space-y-2">{r.bridges.map(b => (
+            <li key={b.unit} className="flex flex-wrap items-center gap-3 rounded-lg border border-zinc-100 p-3 text-sm dark:border-zinc-800">
+              <span className="font-mono text-xs">{b.unit}</span>
+              <Badge tone={b.status === 'verified' ? 'green' : b.status === 'mismatch' ? 'amber' : 'zinc'}>{b.status === 'verified' ? 'verified through the bridge' : b.status.replace('_', ' ')}</Badge>
+              {b.tests_total != null && <span className="text-xs text-zinc-500">{b.tests_passed}/{b.tests_total} tests</span>}
+              {b.reason && <span className="text-xs text-zinc-500">{b.reason}</span>}
+            </li>
+          ))}</ul>
+        </Card>
+      )}
+
       {r.unit && (
         <Card title="Function-level verification" action={<Badge tone={r.unit.status === 'equivalent' ? 'green' : r.unit.status === 'partial' ? 'amber' : 'zinc'}>{r.unit.status}</Badge>}>
           {r.unit.status === 'skipped' ? (

@@ -1,4 +1,9 @@
-"""Mutation of test inputs (no LLM) and delta-debugging minimisation of failing inputs."""
+"""Mutation of test inputs (no LLM) and delta-debugging minimisation of failing inputs.
+
+Mutations are structure preserving (numbers replaced, lines duplicated/dropped/swapped). When the static analysis
+flagged hazards, the mutation mix is biased toward the values that expose them: negative numbers for floor
+division, huge values for overflow, repeated keys for ordering, boundaries for off-by-one loops.
+"""
 
 import random
 import re
@@ -6,28 +11,75 @@ from collections.abc import Awaitable, Callable
 
 _NUM = re.compile(r"-?\d+")
 
+# risk rule -> extra mutation operators that target it
+HAZARD_OPS: dict[str, list[str]] = {
+    "floor-div": ["negate", "negate", "boundary"],
+    "modulo": ["negate", "negate"],
+    "big-int": ["huge", "huge", "grow"],
+    "unsigned-wrap": ["boundary", "negate", "huge"],
+    "dict-order": ["dup_token", "shuffle_tokens"],
+    "set-order": ["dup_token", "shuffle_tokens"],
+    "round": ["half"],
+    "float-print": ["huge", "tiny"],
+    "str-index": ["empty_token", "dup_token"],
+    "recursion": ["grow", "grow"],
+    "char-arith": ["boundary"],
+    "uninit": ["boundary", "dup_line"],
+    "manual-memory": ["dup_line", "drop_line", "grow"],
+    "pointer-arith": ["dup_line", "drop_line", "boundary"],
+}
+BASE_OPS = ["boundary", "negate", "grow", "shrink", "dup_line", "drop_line", "swap_lines"]
 
-def mutations(seed: str, rng: random.Random, n: int = 6) -> list[str]:
-    """Structure-preserving mutants: numbers are replaced by boundary values, lines duplicated or dropped."""
+
+def hazard_hints(rules: list[str]) -> list[str]:
+    """Prompt lines telling the test generator what the analysis found worth probing."""
+    text = {
+        "floor-div": "integer division / modulo with NEGATIVE operands (Python floors, Rust truncates)",
+        "modulo": "modulo with negative left operands",
+        "big-int": "values large enough to overflow 64-bit integers (e.g. 10^18 and products of such values)",
+        "unsigned-wrap": "subtractions that go below zero and sizes of 0",
+        "dict-order": "several keys inserted in non-sorted order, repeated keys, keys that collide",
+        "set-order": "sets built in non-sorted order",
+        "round": "values exactly halfway between integers (x.5)",
+        "float-print": "very large, very small and non-terminating floats (1e16, 1e-7, 1/3)",
+        "str-index": "empty strings, single characters, slices past the end, non-ASCII characters",
+        "recursion": "inputs that force deep recursion (long chains, large n)",
+        "exceptions": "inputs that trigger every error path (invalid values, missing items, division by zero)",
+        "generator": "empty sequences and sequences consumed more than once",
+        "char-arith": "characters at the ends of their ranges (a, z, 0, 9) and non-letters",
+        "uninit": "code paths that read a variable before any assignment",
+        "manual-memory": "insert/remove sequences that empty the structure and refill it",
+        "pointer-arith": "removing the first, last and only elements; empty lists",
+        "variant-visit": "every alternative of the variant and the error alternative",
+    }
+    return [text[r] for r in dict.fromkeys(rules) if r in text]
+
+
+def mutations(seed: str, rng: random.Random, n: int = 6, hazards: list[str] | None = None) -> list[str]:
     out: list[str] = []
     nums = list(_NUM.finditer(seed))
     lines = seed.splitlines()
-    ops = ["boundary", "negate", "grow", "shrink", "dup_line", "drop_line", "swap_lines"]
-    for _ in range(n * 3):
+    ops = list(BASE_OPS)
+    for h in hazards or []:
+        ops += HAZARD_OPS.get(h, [])
+    for _ in range(n * 4):
         if len(out) >= n:
             break
         op = rng.choice(ops)
         m = seed
-        if op in ("boundary", "negate", "grow", "shrink") and nums:
+        if op in ("boundary", "negate", "grow", "shrink", "huge", "tiny", "half") and nums:
             tok = rng.choice(nums)
             v = int(tok.group())
             new = {
-                "boundary": rng.choice([0, 1, -1, 2, 10, 100]),
-                "negate": -v,
-                "grow": v * rng.choice([2, 10]) + 1,
-                "shrink": v // 2,
+                "boundary": str(rng.choice([0, 1, -1, 2, 10, 100])),
+                "negate": str(-v),
+                "grow": str(v * rng.choice([2, 10]) + 1),
+                "shrink": str(v // 2),
+                "huge": str(rng.choice([2**31 - 1, 2**31, 2**63 - 1, 10**18, -(2**63)])),
+                "tiny": "0",
+                "half": f"{v}.5",
             }[op]
-            m = seed[: tok.start()] + str(new) + seed[tok.end() :]
+            m = seed[: tok.start()] + new + seed[tok.end() :]
         elif op == "dup_line" and len(lines) > 1:
             i = rng.randrange(1, len(lines))
             m = "\n".join(lines[: i + 1] + [lines[i]] + lines[i + 1 :]) + "\n"
@@ -39,6 +91,19 @@ def mutations(seed: str, rng: random.Random, n: int = 6) -> list[str]:
             ls = lines[:]
             ls[i], ls[j] = ls[j], ls[i]
             m = "\n".join(ls) + "\n"
+        elif op in ("dup_token", "shuffle_tokens", "empty_token") and lines:
+            i = rng.randrange(len(lines))
+            toks = lines[i].split()
+            if len(toks) > 1:
+                if op == "dup_token":
+                    toks.insert(rng.randrange(len(toks)), rng.choice(toks))
+                elif op == "shuffle_tokens":
+                    rng.shuffle(toks)
+                else:
+                    toks.pop(rng.randrange(len(toks)))
+                ls = lines[:]
+                ls[i] = " ".join(toks)
+                m = "\n".join(ls) + "\n"
         if m != seed and m not in out:
             out.append(m)
     return out

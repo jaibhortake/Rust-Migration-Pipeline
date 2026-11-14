@@ -299,9 +299,7 @@ def _cpp_class(path: str, n: Node, name: str) -> ClassInfo:
     ci.is_template = n.parent is not None and n.parent.type == "template_declaration"
     for c in n.named_children:
         if c.type == "base_class_clause":
-            ci.bases = [
-                text(b).split("<")[0] for b in c.named_children if b.type in ("type_identifier", "qualified_identifier", "template_type")
-            ]
+            ci.bases = [text(b).split("<")[0] for b in c.named_children if b.type in ("type_identifier", "qualified_identifier", "template_type")]
     body = n.child_by_field_name("body")
     for c in body.named_children if body is not None else []:
         if c.type == "template_declaration":

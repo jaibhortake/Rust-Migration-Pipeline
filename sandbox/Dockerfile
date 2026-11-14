@@ -7,14 +7,16 @@ FROM rust:1-slim-trixie
 COPY certs/ /usr/local/share/ca-certificates/extra/
 ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt RUSTUP_USE_CURL=1
 
+# g++ with AddressSanitizer/UBSan (libasan/libubsan) to detect undefined behaviour in the ORIGINAL program,
+# python3 + headers for coverage and for building PyO3 bridge modules.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates g++ python3 python3-coverage coreutils \
+ && apt-get install -y --no-install-recommends ca-certificates g++ libasan8 libubsan1 python3 python3-dev python3-coverage coreutils \
  && update-ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && rustup component add clippy rustfmt
 
-# Crates a migration may use (the mapping layer only suggests these). Fetched at image build time because
-# jobs build with --offline: the sandbox has no network.
+# Crates a migration may use (the mapping layer only suggests these) plus pyo3 for Python bridges. Fetched at
+# image build time because jobs build with --offline: the sandbox has no network.
 COPY prefetch /opt/prefetch
 RUN cd /opt/prefetch && cargo fetch && cargo build --release --quiet && rm -rf target
 

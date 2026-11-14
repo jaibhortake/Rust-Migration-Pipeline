@@ -58,8 +58,20 @@ export interface JobResult {
   tests: { stdin: string; expected: string; origin: string }[]
   sandbox: string; seconds: number
   explanation?: { title: string; detail: string; next_steps: string[] }
+  items?: Record<string, { id: string; kind: string; status: string; fixes: number; note: string }[]>
+  ub?: { inputs: number; examples: { stdin: string; report: string }[]; checked: boolean }
+  bridges?: Bridge[]
   contract?: { rows: ContractRow[]; followed: number; total: number }
   unit?: UnitLevel | null
+}
+export interface Bridge {
+  unit: string; status: 'verified' | 'mismatch' | 'build_failed' | 'skipped'; reason?: string
+  tests_passed?: number; tests_total?: number; files: Record<string, string>; failures?: Failure[]
+}
+export interface ProviderInfo { id: string; label: string; configured: boolean; model: string; env: string; detail: string }
+export interface SettingsView {
+  providers: ProviderInfo[]; order: string[]; active: string[]; cheap_llm: string; login_required: boolean
+  features: Record<string, boolean>; limits: Record<string, number | string>
 }
 export interface ContractRow { kind: 'class' | 'library'; name: string; strategy: string; expected: string; followed: boolean; where: string | null; detail: string }
 export interface UnitLevel {
@@ -68,7 +80,7 @@ export interface UnitLevel {
 }
 export interface Job { id: string; project_id: string; status: JobStatus; events: PipelineEvent[]; result: JobResult | null; resumable?: boolean }
 export interface Example { name: string; language: Lang; kind: 'file' | 'project'; files: Record<string, string> }
-export interface Health { ok: boolean; llm: string; sandbox: { mode: string; ready: boolean; error?: string; warning?: string } }
+export interface Health { ok: boolean; llm: string[]; login_required: boolean; sandbox: { mode: string; ready: boolean; error?: string; warning?: string } }
 
 export interface BenchRow {
   name: string; language: Lang; kind: string; loc: number
@@ -106,6 +118,8 @@ export const api = {
   logout: () => req('/logout', { method: 'POST' }),
   me: () => req<{ user: string }>('/me'),
   health: () => req<Health>('/health'),
+  settings: () => req<SettingsView>('/settings'),
+  testProvider: (provider: string) => req<{ ok: boolean; reply?: string; error?: string }>('/settings/test', { method: 'POST', body: JSON.stringify({ provider }) }),
   projects: () => req<ProjectSummary[]>('/projects'),
   project: (id: string) => req<Project>('/projects/' + id),
   create: (name: string, language: Lang, files: Record<string, string>) =>

@@ -17,6 +17,7 @@ dependencies = [
     "truststore>=0.10",
     "python-multipart>=0.0.33",
     "coverage>=7.17.2",
+    "anthropic>=2.8.0",
 ]
 
 [dependency-groups]
@@ -32,9 +33,14 @@ testpaths = ["tests"]
 pythonpath = [".", "tests"]
 
 [tool.ruff]
-line-length = 140
+line-length = 160
 target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]
 ignore = ["B008"]  # FastAPI Depends()/File() defaults
+
+[tool.ruff.lint.per-file-ignores]
+"app/pipeline/bridge.py" = ["E501"]
+
+"app/pipeline/prompts.py" = ["E501"]
