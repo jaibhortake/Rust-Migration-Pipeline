@@ -28,7 +28,8 @@ DRIVER_SYSTEM = (
 TESTS_SYSTEM = (
     "You design test inputs for a program that reads stdin. Reply with ONLY a JSON array of 8 to 12 strings; each "
     "string is the exact stdin for one run. Cover normal cases, edge cases (empty/minimal, one element, duplicates, "
-    "negative numbers, zero, large-ish values) and every branch you can see. Every input must be valid for the program."
+    "negative numbers, zero, large-ish values) and every branch you can see. If the program handles text, one input has non-ASCII letters (é, ß) in it. Every input must "
+    "be valid for the program."
 )
 
 TARGETED_SYSTEM = (
@@ -120,7 +121,7 @@ HARNESS_PY_RULES = (
 UNIT_TESTS_SYSTEM = (
     "You design stdin inputs for a test harness. Reply with ONLY a JSON array of 6 to 10 strings; each string is the full "
     "stdin of one harness run, containing 3 to 12 call lines in the harness's format. Cover every callable, normal values, "
-    "edge cases (empty lists, zero, negatives, repeated values, boundaries) and error cases."
+    "edge cases (empty lists, zero, negatives, repeated values, boundaries, equally long words, non-ASCII letters such as é in text) and error cases."
 )
 
 RUST_HARNESS_TASK = """Translate this {lang} test harness into Rust as `src/harness.rs`.

@@ -248,3 +248,29 @@ def test_the_first_of_equal_maxima_is_a_known_hazard():
         {"m.cpp": "#include <algorithm>\nint main(){ int a[2]={1,1}; return *std::max_element(a, a+2) - 1; }\n"},
     ):
         assert "tie-order" in {r["rule"] for r in analyze(build_project(files))[0]["risks"]}
+
+
+def test_text_length_in_characters_is_a_known_hazard():
+    from app.analysis.assess import analyze
+    from app.analysis.project import build_project
+
+    for src in ("print(max(input().split(), key=len))\n", "print(sum(len(w) for w in input().split()))\n", "print(input().rjust(9))\n"):
+        assert "str-index" in {r["rule"] for r in analyze(build_project({"m.py": src}))[0]["risks"]}
+
+
+def test_markers_in_front_of_a_struct_or_impl_are_not_functions():
+    from app.pipeline.translate import marked_functions, replace_marked, strip_markers, todo_count
+
+    def code(new, add):
+        return (
+            "// @fn Big.new\n#[derive(Debug)]\npub struct Big {\n    pub v: i64,\n}\n\n// @fn Big.new\nimpl Big {\n    // @fn Big.new\n    /// Makes one.\n"
+            f"    #[inline]\n    pub const fn new(v: i64) -> Self {{\n        {new}\n    }}\n}}\n\n// @fn Big.operator+\nimpl Add for Big {{\n"
+            "    type Output = Big;\n\n"
+            f"    // @fn Big.operator+\n    fn add(self, o: Big) -> Big {{\n        {add}\n    }}\n}}\n"
+        )
+
+    skeleton, done = code("todo!()", "todo!()"), code("Big { v }", "Big::new(self.v + o.v)")
+    assert set(marked_functions(skeleton)) == {"Big.new", "Big.operator+"}
+    text, replaced, unknown = replace_marked(skeleton, done[done.index("// @fn Big.new\nimpl") :])
+    assert (text, sorted(replaced), unknown) == (done, ["Big.new", "Big.operator+"], []) and todo_count(text) == 0
+    assert "@fn" not in strip_markers(text + "// @fn Literal (no methods)\n") and "/// Makes one." in strip_markers(text)

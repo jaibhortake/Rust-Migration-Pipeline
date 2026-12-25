@@ -39,6 +39,7 @@ from app.pipeline.translate import (
     markers_for_item,
     plan_items,
     replace_marked,
+    strip_markers,
     todo_count,
     use_items,
 )
@@ -1218,6 +1219,10 @@ class Migration:
                         await self._write_rust()
         except LLMError:
             pass  # refinement is optional
+        plain = {p: strip_markers(t) for p, t in self.rust.items()}
+        if plain != self.rust:
+            self.rust = plain
+            await self._write_rust()
         fmt = await self.sb.run(["cargo", "fmt", "--", "--check"], "rust")
         changed_lines = len([ln for ln in fmt.stdout.splitlines() if ln[:1] in "+-" and ln[:3] not in ("+++", "---")])
         await self.sb.run(["cargo", "fmt"], "rust")  # formatting cannot change behaviour

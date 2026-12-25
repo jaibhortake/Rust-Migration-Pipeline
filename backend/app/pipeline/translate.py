@@ -81,14 +81,29 @@ def _fn_extent(src: str, start: int) -> int | None:
     return None
 
 
+# Models also put markers before a struct or an impl. Taking the whole block for a function would make edits overlap.
+_FN_NEXT = re.compile(
+    r"""(?:\s+|//[^\n]*(?:\n|$)|\#\[[^\n]*\])*
+        (?:(?:pub(?:\([^)]*\))?|default|const|async|unsafe|extern(?:\s+"[^"]*")?)\s+)*fn\b""",
+    re.X,
+)
+
+
 def _marked(src: str) -> list[tuple[str, int, int]]:
     """(name, start of marker line, end of fn) for every `// @fn` marker, in source order. C++ overloads share a name."""
     out = []
     for m in MARK.finditer(src):
+        if not _FN_NEXT.match(src, m.end()):
+            continue
         end = _fn_extent(src, m.end())
         if end is not None:
             out.append((m.group(1), m.start(), end))
     return out
+
+
+def strip_markers(src: str) -> str:
+    """The markers are only for this pipeline; they do not belong in the delivered code."""
+    return re.sub(r"^[ \t]*//[ \t]*@fn\b[^\n]*\n", "", src, flags=re.M)
 
 
 def marked_functions(src: str) -> dict[str, tuple[int, int]]:

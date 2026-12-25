@@ -158,10 +158,10 @@ PY_RULES = [
     (
         "str-index",
         "low",
-        r"\w+\[\s*-?\d*\s*:\s*-?\d*\s*\]|\bord\(|\bchr\(",
-        "String slicing / character codes",
-        "Python indexes strings by Unicode code point; Rust strings are UTF-8 bytes.",
-        "Work on Vec<char> or .chars() for non-ASCII text; bytes for ASCII.",
+        r"\w+\[\s*-?\d*\s*:\s*-?\d*\s*\]|\bord\(|\bchr\(|\bkey\s*=\s*len\b|\blen\(\w+\)\s+for\b|\.(ljust|rjust|center)\(",
+        "Text length, slicing and character codes",
+        "Python counts and indexes text by character; Rust's String::len and slices count UTF-8 bytes, which differs for é or 你.",
+        "For text use .chars().count() instead of .len(), and Vec<char> to index or slice.",
     ),
     (
         "threads",
