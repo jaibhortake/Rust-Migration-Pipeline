@@ -48,7 +48,27 @@ The ideas behind it, in short:
 
 ## Does it work? The benchmark
 
-@@RESULTS@@
+30 unmodified open-source programs, 914 **held-out tests** recorded from the originals beforehand and never shown to any method. A program counts
+as correct only when every test matches, including spaces, line breaks and error exits. Model: gpt-5-mini.
+
+| Method | Correct programs | Compiles | Held-out tests passed | Time per program |
+|---|---|---|---|---|
+| AI, one request (2 repeats) | 22 of 60 runs (37%) | 51 of 60 | 72% | 35 s |
+| AI + compiler errors fed back (2 repeats) | 22 of 60 runs (37%) | 60 of 60 | 80% | 36 s |
+| py2many, rule-based, Python only | 0 of 17 | 0 of 17 | 0% | 1 s |
+| **This tool** (**interim: 6 programs finished**) | **4 of 6** | 6 of 6 | 98% | about 6 min |
+
+On those same 6 programs, the two AI methods got 1 or 2 right per repeat.
+
+**Read this with care.** The figures for this tool are interim: 6 programs are too few to prove an advantage (p = 0.50), and they are the ones that
+finished first. Two of its five "equivalent" verdicts were wrong on the held-out tests; both were rated medium confidence. It takes about
+ten times as long as a single request. Switching off single parts (ablation) and other models are supported by the script but have not been measured.
+
+The benchmark already paid off. The first version of this tool got 3 of 8 programs right, because it accepted code the model had guessed. That is
+fixed. Those 24 programs are therefore no longer unseen, and six fresh ones were added to be reported separately.
+
+Details: [benchmark/RESULTS.md](benchmark/RESULTS.md), method and limits: [benchmark/README.md](benchmark/README.md). To complete the run:
+`uv run python -m scripts.benchmark run full --jobs 3`, then `... report` (finished programs are skipped).
 
 ## Quick start
 
