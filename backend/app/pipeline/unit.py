@@ -23,6 +23,16 @@ HARNESS_CRATE = "migrated_h"
 MAX_UNIT_CASES = 25
 
 
+DYNAMIC = re.compile(r"\b(getattr|eval|exec|globals|isinstance)\s*\(|\bimport\s+(inspect|importlib|shlex)\b")
+
+
+def harness_problem(code: str) -> str:
+    """A harness that picks types or functions at run time has no faithful Rust version: every test would then fail because
+    of the harness and not the library. Returns what to change, or ''."""
+    found = sorted({m.group(1) or m.group(2) for m in DYNAMIC.finditer(code)})
+    return f"it uses {', '.join(found)}. Write one explicit branch per callable, with a fixed type for every argument." if found else ""
+
+
 def skipped(reason: str) -> dict:
     return {
         "status": "skipped",
@@ -145,7 +155,8 @@ class UnitVerifier:
             from app.pipeline.runner import extract_block
 
             code = extract_block(text, r"cpp|c\+\+|python|py")
-            err = await self._build_original_harness(code, entry_rel)
+            err = harness_problem(code) if attempt == 0 else ""
+            err = err or await self._build_original_harness(code, entry_rel)
             if not err:
                 return True
         return False

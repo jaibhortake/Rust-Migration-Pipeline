@@ -28,6 +28,14 @@ class Risk:
 # (rule id, severity, regex, title, why, strategy)
 PY_RULES = [
     (
+        "tie-order",
+        "medium",
+        r"\bmax\s*\(.*\bkey\s*=",
+        "Largest element when several are equal",
+        "max() returns the first of several equal maxima; Rust's max_by_key / max_by return the last.",
+        "Call .rev() before max_by_key / max_by, or keep the first with a strict > in a loop.",
+    ),
+    (
         "floor-div",
         "medium",
         r"(?<![/=])//(?!=)|//=",
@@ -174,6 +182,14 @@ PY_RULES = [
 ]
 
 CPP_RULES = [
+    (
+        "tie-order",
+        "medium",
+        r"\bmax_element\s*\(",
+        "Largest element when several are equal",
+        "std::max_element returns the first of several equal maxima; Rust's max_by_key / max_by return the last.",
+        "Call .rev() before max_by_key / max_by, or keep the first with a strict > in a loop.",
+    ),
     (
         "manual-memory",
         "high",

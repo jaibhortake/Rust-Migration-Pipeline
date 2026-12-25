@@ -270,3 +270,86 @@ async def test_cancelling_removes_the_container(monkeypatch):
     assert t.cancelled()
     r = await runner.Sandbox.run(boxes[0], ["true"])
     assert not r.ok  # the container is gone
+
+
+COPY_CPP = """#include <fstream>
+#include <iostream>
+#include <string>
+int main(int argc, char** argv) {
+    if (argc < 3) return 2;
+    std::ifstream in(argv[1]);
+    if (!in) return 3;
+    std::ofstream out(argv[2]);
+    std::string line;
+    int n = 0;
+    while (std::getline(in, line)) out << n++ << ':' << line << '\\n';
+    std::cout << n << std::endl;
+}
+"""
+
+
+async def test_cpp_arguments_and_files_are_compared(monkeypatch):
+    right = COPY_RS.replace("text.split('\\n')", "text.lines()")
+    inputs = [
+        {"args": ["a.txt", "b.txt"], "files": {"a.txt": "x\ny\n"}},
+        {"args": ["a.txt", "b.txt"], "files": {"a.txt": "last line without newline"}},
+        {"args": ["only-one"]},
+    ]
+    log = script(
+        monkeypatch,
+        [
+            (lambda s, u: s == prompts.TESTS_SYSTEM, json.dumps(inputs)),
+            (lambda s, u: "output differs" in u, f"```rust\n// file: src/main.rs\n{right}```"),
+            (lambda s, u: "Translate the C++" in u, f"```rust\n{right.replace('{i}:{l}', '{i}={l}')}```"),
+        ],
+    )
+    res = await runner.run_migration(build_project({"main.cpp": COPY_CPP}), {}, quiet)
+    assert res["status"] == "equivalent", res["message"]
+    assert any("output differs" in u for _, u in log)  # the written file gave the first version away
+    assert res["evidence"]["rejected"] >= 1 and all(t["expected_files"] for t in res["tests"])
+
+
+ACC_H = """#pragma once
+class Acc {
+public:
+    explicit Acc(long start) : n(start) {}
+    long add(long k);
+private:
+    long n;
+};
+long half(long x);
+"""
+ACC_CPP = """#include "acc.h"
+long Acc::add(long k) { n += k; return n; }
+long half(long x) { return x / 2; }
+"""
+DRIVER_CPP = """#include <iostream>
+#include <string>
+#include "acc.h"
+int main() {
+    Acc acc(0);
+    std::string op;
+    long v;
+    while (std::cin >> op >> v) {
+        if (op == "half") std::cout << half(v) << "\\n";
+        else if (op == "add") std::cout << acc.add(v) << "\\n";
+    }
+}
+"""
+
+
+async def test_a_cpp_library_is_migrated_through_a_generated_driver(monkeypatch):
+    lib = LIB_RS + "pub fn half(x: i64) -> i64 { x / 2 }\n"
+    script(
+        monkeypatch,
+        [
+            (lambda s, u: s == prompts.HARNESS_SYSTEM, f"```cpp\n{DRIVER_CPP}```"),
+            (lambda s, u: s == prompts.UNIT_TESTS_SYSTEM, json.dumps(["add 3\nadd -5\nhalf -7\n", "half 9\n"])),
+            (lambda s, u: "Translate the C++ module `acc`" in u, f"```rust\n{lib}```"),
+            (lambda s, u: "Translate the C++ module" in u, f"```rust\n{DRIVER_RS}```"),
+        ],
+    )
+    res = await runner.run_migration(build_project({"acc.h": ACC_H, "acc.cpp": ACC_CPP}), {}, quiet)
+    assert res["status"] == "equivalent", res["message"]
+    assert res["library"] and "pub mod acc;" in res["files"]["src/lib.rs"]
+    assert res["conformance"]["missing"] == [] and res["evidence"]["line_coverage"] == 1.0

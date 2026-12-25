@@ -42,7 +42,7 @@ from app.pipeline.translate import (
     todo_count,
     use_items,
 )
-from app.pipeline.unit import UnitVerifier
+from app.pipeline.unit import UnitVerifier, harness_problem
 from app.sandbox import RunResult, Sandbox, SandboxError, make_sandbox
 from app.verify import cases as tc
 from app.verify.conformance import review
@@ -365,6 +365,9 @@ class Migration:
         for attempt in range(3):
             retry = f"\n\nYour previous harness failed:\n{err[-2000:]}" if err else ""
             code = extract_block(await self.ask(prompts.HARNESS_SYSTEM, user + retry, variant=attempt), r"python|py|cpp|c\+\+")
+            err = harness_problem(code)
+            if err and attempt < 2:  # a dynamic driver is still better than none
+                continue
             self.project = Project(lang, {**original, DRIVER + ext: code}, self.project.manifest)
             self._analyze()
             s = self.assessment["summary"]

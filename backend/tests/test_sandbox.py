@@ -90,6 +90,7 @@ async def test_the_rust_in_the_skill_files_compiles_and_behaves_like_the_origina
     main = "#![allow(dead_code, unused_imports)]\n" + mods + "fn main() {\n"
     main += "".join(f'println!("{{}}", python_float_output::py_float({x!r}f64));\n' for x in floats)
     main += "".join(f'println!("{{}} {{}}", python_integers::floor_div({a}, {b}), python_integers::floor_mod({a}, {b}));\n' for a, b in pairs)
+    main += 'println!("{}", first_maximum::first_longest(&["a", "bb", "cc"]).unwrap());\n'
     main += 'let t: Vec<char> = "héllo".chars().collect();\n'
     main += "".join(f'println!("{{}}", text_by_character::slice(&t, {a}, {b}));\n' for a, b in [(1, 3), (-3, 99), (4, 2)])
     main += "".join(f'println!("{{}}", cpp_stream_formatting::cout_f64({x!r}f64));\n' for x in streams) + "}\n"
@@ -97,7 +98,7 @@ async def test_the_rust_in_the_skill_files_compiles_and_behaves_like_the_origina
     cpp = "#include <iostream>\nint main(){" + "".join(f"std::cout << {x!r} << '\\n';" for x in streams) + "}"
     await sb.write_files("c", {"m.cpp": cpp})
     c = await sb.run(["sh", "-c", "g++ m.cpp -o m && ./m"], "c", timeout=60)
-    expected = [repr(x) for x in floats] + [f"{a // b} {a % b}" for a, b in pairs]
+    expected = [repr(x) for x in floats] + [f"{a // b} {a % b}" for a, b in pairs] + [max(["a", "bb", "cc"], key=len)]
     expected += ["héllo"[a:b] for a, b in [(1, 3), (-3, 99), (4, 2)]] + c.stdout.split("\n")[:-1]
     assert r.stdout.split("\n")[:-1] == expected, r.stderr
 

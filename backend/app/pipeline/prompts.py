@@ -97,7 +97,13 @@ HARNESS_SYSTEM = (
     "call (for a method: create a fresh object from the constructor arguments given on the same line, then call the "
     "method) and prints ONE line with the result, or `error` if the call raises/throws. Floats print with fixed 6 decimals; "
     "booleans as true/false; lists space-separated. Unknown names print `?`. Cover at most 15 callables, preferring "
-    "pure functions and simple methods. Never modify the program's own code. Reply with ONLY the harness in one fenced "
+    "pure functions and simple methods. Never modify the program's own code. "
+    "The harness will be translated to Rust, so keep it plain: one explicit branch per callable, and each argument parsed "
+    "with ONE fixed type that suits how the callable uses it (int, float or text). Never guess a type from how a token "
+    "looks, never try several ways to make a call, and use no reflection (getattr, inspect, globals, eval, isinstance), "
+    "no lookup table of callables and no shell-style quoting. Split lines on whitespace only. Text that may contain spaces is the LAST argument and takes the "
+    "rest of the line, so that calls with several words can be tested. A line whose arguments are "
+    "missing or malformed prints `error`. Reply with ONLY the harness in one fenced "
     "code block."
 )
 

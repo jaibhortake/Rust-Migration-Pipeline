@@ -230,3 +230,21 @@ def test_a_database_from_the_first_release_is_upgraded(tmp_path):
     c.close()
     db.connect(path)
     assert db.get_project("p")["enrichment"] == {} and db.get_job("none") is None
+
+
+def test_a_harness_that_decides_types_at_run_time_is_sent_back():
+    from app.pipeline.unit import harness_problem
+
+    assert "getattr" in harness_problem("import inspect\ngetattr(x, 'y')(1)") and "inspect" in harness_problem("import inspect\n")
+    assert harness_problem("if p[0] == 'half':\n    print(half(int(p[1])))\n") == ""
+
+
+def test_the_first_of_equal_maxima_is_a_known_hazard():
+    from app.analysis.assess import analyze
+    from app.analysis.project import build_project
+
+    for files in (
+        {"m.py": "print(max(input().split(), key=len))\n"},
+        {"m.cpp": "#include <algorithm>\nint main(){ int a[2]={1,1}; return *std::max_element(a, a+2) - 1; }\n"},
+    ):
+        assert "tie-order" in {r["rule"] for r in analyze(build_project(files))[0]["risks"]}
