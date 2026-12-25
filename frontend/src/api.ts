@@ -107,18 +107,18 @@ export interface Job { id: string; project_id: string; status: JobStatus; events
 export interface Example { name: string; language: Lang; kind: 'file' | 'project'; files: Record<string, string> }
 export interface Health { ok: boolean; llm: string[]; login_required: boolean; sandbox: { mode: string; ready: boolean; error?: string; warning?: string } }
 
-export interface BenchRow {
-  name: string; language: Lang; kind: string; loc: number
-  ablations?: Record<string, { status: string; tests_passed: number; tests_total: number }>
-  pipeline: { status: string; tests_passed: number; tests_total: number; line_coverage: number | null; quality: number | null; seconds: number; llm_calls: number }
-  baseline: { status: string; tests_passed: number; tests_total: number }
+export interface BenchConfig {
+  runs: number; repeats: number; correct: number; share: number | null; ci95: [number, number]
+  correct_loose: number; correct_normal: number; compiles: number; test_pass_rate: number | null
+  claims: number; wrong_claims: number; high_confidence: number; wrong_high_confidence: number
+  quality: number | null; seconds: number | null; calls: number | null
+  planted: number; caught_first: number; caught: number; real_bugs: number; p: number
 }
-export interface BenchTotals {
-  programs?: number; pipeline_equivalent?: number; baseline_equivalent?: number
-  mean_line_coverage?: number | null; mean_quality?: number | null; mean_llm_calls?: number | null
-  ablations?: Record<string, { equivalent: number; mean_line_coverage: number | null; mean_quality: number | null }>
+export interface BenchProgram { tests: number; rows: Record<string, Record<string, number[]>> }
+export interface Benchmark {
+  available: boolean; generated?: string; tests?: number; error_exits?: number
+  models?: Record<string, Record<string, BenchConfig>>; programs?: Record<string, BenchProgram>
 }
-export interface Benchmark { available: boolean; generated?: string; model?: string; configs?: string[]; rows?: BenchRow[]; totals?: BenchTotals }
 
 export class Unauthorized extends Error {}
 export class ApiError extends Error {}

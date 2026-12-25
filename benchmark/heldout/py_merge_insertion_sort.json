@@ -1,0 +1,177 @@
+{
+ "name": "py_merge_insertion_sort",
+ "files": {
+  "merge_insertion_sort.py": "\"\"\"\nThis is a pure Python implementation of the merge-insertion sort algorithm\nSource: https://en.wikipedia.org/wiki/Merge-insertion_sort\n\nFor doctests run following command:\npython3 -m doctest -v merge_insertion_sort.py\nor\npython -m doctest -v merge_insertion_sort.py\n\nFor manual testing run:\npython3 merge_insertion_sort.py\n\"\"\"\n\nfrom __future__ import annotations\n\nfrom typing import Any, Protocol\n\n\nclass Comparable(Protocol):\n    def __lt__(self, other: Any, /) -> bool: ...\n\n\ndef binary_search_insertion[T: Comparable](sorted_list: list[T], item: T) -> list[T]:\n    \"\"\"\n    >>> binary_search_insertion([1, 2, 7, 9, 10], 4)\n    [1, 2, 4, 7, 9, 10]\n    \"\"\"\n    left = 0\n    right = len(sorted_list) - 1\n    while left <= right:\n        middle = (left + right) // 2\n        if left == right:\n            if sorted_list[middle] < item:\n                left = middle + 1\n            break\n        if sorted_list[middle] < item:\n            left = middle + 1\n        else:\n            right = middle - 1\n    sorted_list.insert(left, item)\n    return sorted_list\n\n\ndef merge[T: Comparable](left: list[list[T]], right: list[list[T]]) -> list[list[T]]:\n    \"\"\"\n    >>> merge([[1, 6], [9, 10]], [[2, 3], [4, 5], [7, 8]])\n    [[1, 6], [2, 3], [4, 5], [7, 8], [9, 10]]\n    \"\"\"\n    result = []\n    while left and right:\n        if left[0][0] < right[0][0]:\n            result.append(left.pop(0))\n        else:\n            result.append(right.pop(0))\n    return result + left + right\n\n\ndef sortlist_2d[T: Comparable](list_2d: list[list[T]]) -> list[list[T]]:\n    \"\"\"\n    >>> sortlist_2d([[9, 10], [1, 6], [7, 8], [2, 3], [4, 5]])\n    [[1, 6], [2, 3], [4, 5], [7, 8], [9, 10]]\n    \"\"\"\n    length = len(list_2d)\n    if length <= 1:\n        return list_2d\n    middle = length // 2\n    return merge(sortlist_2d(list_2d[:middle]), sortlist_2d(list_2d[middle:]))\n\n\ndef merge_insertion_sort[T: Comparable](collection: list[T]) -> list[T]:\n    \"\"\"Pure implementation of merge-insertion sort algorithm in Python\n\n    :param collection: some mutable ordered collection with heterogeneous\n    comparable items inside\n    :return: the same collection ordered by ascending\n\n    Examples:\n    >>> merge_insertion_sort([0, 5, 3, 2, 2])\n    [0, 2, 2, 3, 5]\n\n    >>> merge_insertion_sort([99])\n    [99]\n\n    >>> merge_insertion_sort([-2, -5, -45])\n    [-45, -5, -2]\n\n    Testing with all permutations on range(0,5):\n    >>> import itertools\n    >>> permutations = list(itertools.permutations([0, 1, 2, 3, 4]))\n    >>> all(merge_insertion_sort(p) == [0, 1, 2, 3, 4] for p in permutations)\n    True\n    \"\"\"\n\n    if len(collection) <= 1:\n        return collection\n\n    \"\"\"\n    Group the items into two pairs, and leave one element if there is a last odd item.\n\n    Example: [999, 100, 75, 40, 10000]\n                -> [999, 100], [75, 40]. Leave 10000.\n    \"\"\"\n    two_paired_list = []\n    has_last_odd_item = False\n    for i in range(0, len(collection), 2):\n        if i == len(collection) - 1:\n            has_last_odd_item = True\n        else:\n            \"\"\"\n            Sort two-pairs in each groups.\n\n            Example: [999, 100], [75, 40]\n                        -> [100, 999], [40, 75]\n            \"\"\"\n            if collection[i] < collection[i + 1]:\n                two_paired_list.append([collection[i], collection[i + 1]])\n            else:\n                two_paired_list.append([collection[i + 1], collection[i]])\n\n    \"\"\"\n    Sort two_paired_list.\n\n    Example: [100, 999], [40, 75]\n                -> [40, 75], [100, 999]\n    \"\"\"\n    sorted_list_2d = sortlist_2d(two_paired_list)\n\n    \"\"\"\n    40 < 100 is sure because it has already been sorted.\n    Generate the sorted_list of them so that you can avoid unnecessary comparison.\n\n    Example:\n           group0 group1\n           40     100\n           75     999\n        ->\n           group0 group1\n           [40,   100]\n           75     999\n    \"\"\"\n    result = [i[0] for i in sorted_list_2d]\n\n    \"\"\"\n    100 < 999 is sure because it has already been sorted.\n    Put 999 in last of the sorted_list so that you can avoid unnecessary comparison.\n\n    Example:\n           group0 group1\n           [40,   100]\n           75     999\n        ->\n           group0 group1\n           [40,   100,   999]\n           75\n    \"\"\"\n    result.append(sorted_list_2d[-1][1])\n\n    \"\"\"\n    Insert the last odd item left if there is.\n\n    Example:\n           group0 group1\n           [40,   100,   999]\n           75\n        ->\n           group0 group1\n           [40,   100,   999,   10000]\n           75\n    \"\"\"\n    if has_last_odd_item:\n        pivot = collection[-1]\n        result = binary_search_insertion(result, pivot)\n\n    \"\"\"\n    Insert the remaining items.\n    In this case, 40 < 75 is sure because it has already been sorted.\n    Therefore, you only need to insert 75 into [100, 999, 10000],\n    so that you can avoid unnecessary comparison.\n\n    Example:\n           group0 group1\n           [40,   100,   999,   10000]\n            ^ You don't need to compare with this as 40 < 75 is already sure.\n           75\n        ->\n           [40,   75,    100,   999,   10000]\n    \"\"\"\n    is_last_odd_item_inserted_before_this_index = False\n    for i in range(len(sorted_list_2d) - 1):\n        if result[i] == collection[-1] and has_last_odd_item:\n            is_last_odd_item_inserted_before_this_index = True\n        pivot = sorted_list_2d[i][1]\n        # If last_odd_item is inserted before the item's index,\n        # you should forward index one more.\n        if is_last_odd_item_inserted_before_this_index:\n            result = result[: i + 2] + binary_search_insertion(result[i + 2 :], pivot)\n        else:\n            result = result[: i + 1] + binary_search_insertion(result[i + 1 :], pivot)\n\n    return result\n\n\nif __name__ == \"__main__\":\n    user_input = input(\"Enter numbers separated by a comma:\\n\").strip()\n    unsorted = [int(item) for item in user_input.split(\",\")]\n    print(merge_insertion_sort(unsorted))\n"
+ },
+ "line_coverage": 1.0,
+ "cases": [
+  {
+   "stdin": "99\n",
+   "expected": "Enter numbers separated by a comma:\n[99]\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1,2,3,4,5\n",
+   "expected": "Enter numbers separated by a comma:\n[1, 2, 3, 4, 5]\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "5,4,3,2,1\n",
+   "expected": "Enter numbers separated by a comma:\n[1, 2, 3, 4, 5]\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "2,2,2,2\n",
+   "expected": "Enter numbers separated by a comma:\n[2, 2, 2, 2]\n",
+   "origin": "model"
+  },
+  {
+   "stdin": " -1, 0, -5, 3\n",
+   "expected": "Enter numbers separated by a comma:\n[-5, -1, 0, 3]\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "999999999,1234567890,42,-1000000000\n",
+   "expected": "Enter numbers separated by a comma:\n[-1000000000, 42, 999999999, 1234567890]\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "999,100,75,40,10000\n",
+   "expected": "Enter numbers separated by a comma:\n[40, 75, 100, 999, 10000]\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "3, 1, 4, 1, 5, 9",
+   "expected": "Enter numbers separated by a comma:\n[1, 1, 3, 4, 5, 9]\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "42",
+   "expected": "Enter numbers separated by a comma:\n[42]\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "-1,0,1",
+   "expected": "Enter numbers separated by a comma:\n[-1, 0, 1]\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "2147483647,-2147483648,999999999999",
+   "expected": "Enter numbers separated by a comma:\n[-2147483648, 2147483647, 999999999999]\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "5,5,5,5",
+   "expected": "Enter numbers separated by a comma:\n[5, 5, 5, 5]\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "10,3,7,4,2,8,6",
+   "expected": "Enter numbers separated by a comma:\n[2, 3, 4, 6, 7, 8, 10]\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "  100 , -50 , 0 , 50  ",
+   "expected": "Enter numbers separated by a comma:\n[-50, 0, 50, 100]\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "0\n",
+   "expected": "Enter numbers separated by a comma:\n[0]\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "999,10,75,40,10000\n",
+   "expected": "Enter numbers separated by a comma:\n[10, 40, 75, 999, 10000]\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "-1, 0, -5, -5, 3\n",
+   "expected": "Enter numbers separated by a comma:\n[-5, -5, -1, 0, 3]\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "10,3,7,4,100,8,6",
+   "expected": "Enter numbers separated by a comma:\n[3, 4, 6, 7, 8, 10, 100]\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "100\n",
+   "expected": "Enter numbers separated by a comma:\n[100]\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "-9,0,1",
+   "expected": "Enter numbers separated by a comma:\n[-9, 0, 1]\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "49\n",
+   "expected": "Enter numbers separated by a comma:\n[49]\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "51,5,5,5",
+   "expected": "Enter numbers separated by a comma:\n[5, 5, 5, 51]\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1,2,-3,4,5\n",
+   "expected": "Enter numbers separated by a comma:\n[-3, 1, 2, 4, 5]\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "991\n",
+   "expected": "Enter numbers separated by a comma:\n[991]\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2,2,-2,2\n",
+   "expected": "Enter numbers separated by a comma:\n[-2, 2, 2, 2]\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "-1,1,1",
+   "expected": "Enter numbers separated by a comma:\n[-1, 1, 1]\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "999999999,1234567890,42,1000000000\n",
+   "expected": "Enter numbers separated by a comma:\n[42, 999999999, 1000000000, 1234567890]\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "21",
+   "expected": "Enter numbers separated by a comma:\n[21]\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "999,100,75,2,10000\n",
+   "expected": "Enter numbers separated by a comma:\n[2, 75, 100, 999, 10000]\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "0,-2147483648,999999999999",
+   "expected": "Enter numbers separated by a comma:\n[-2147483648, 0, 999999999999]\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "\n",
+   "expected": "Enter numbers separated by a comma:\n",
+   "exit": {
+    "code": 1,
+    "crash": "ValueError: invalid literal for int() with base 10: ''"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "",
+   "expected": "Enter numbers separated by a comma:\n",
+   "exit": {
+    "code": 1,
+    "crash": "EOFError: EOF when reading a line"
+   },
+   "origin": "error exit"
+  }
+ ]
+}

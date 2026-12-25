@@ -1,0 +1,195 @@
+{
+ "name": "py_joint_probability_distribution",
+ "files": {
+  "joint_probability_distribution.py": "\"\"\"\nCalculate joint probability distribution\nhttps://en.wikipedia.org/wiki/Joint_probability_distribution\n\"\"\"\n\n\ndef joint_probability_distribution(\n    x_values: list[int],\n    y_values: list[int],\n    x_probabilities: list[float],\n    y_probabilities: list[float],\n) -> dict:\n    \"\"\"\n    >>> joint_distribution =  joint_probability_distribution(\n    ...     [1, 2], [-2, 5, 8], [0.7, 0.3], [0.3, 0.5, 0.2]\n    ... )\n    >>> from math import isclose\n    >>> isclose(joint_distribution.pop((1, 8)), 0.14)\n    True\n    >>> joint_distribution\n    {(1, -2): 0.21, (1, 5): 0.35, (2, -2): 0.09, (2, 5): 0.15, (2, 8): 0.06}\n    \"\"\"\n    return {\n        (x, y): x_prob * y_prob\n        for x, x_prob in zip(x_values, x_probabilities)\n        for y, y_prob in zip(y_values, y_probabilities)\n    }\n\n\n# Function to calculate the expectation (mean)\ndef expectation(values: list, probabilities: list) -> float:\n    \"\"\"\n    >>> from math import isclose\n    >>> isclose(expectation([1, 2], [0.7, 0.3]), 1.3)\n    True\n    \"\"\"\n    return sum(x * p for x, p in zip(values, probabilities))\n\n\n# Function to calculate the variance\ndef variance(values: list[int], probabilities: list[float]) -> float:\n    \"\"\"\n    >>> from math import isclose\n    >>> isclose(variance([1,2],[0.7,0.3]), 0.21)\n    True\n    \"\"\"\n    mean = expectation(values, probabilities)\n    return sum((x - mean) ** 2 * p for x, p in zip(values, probabilities))\n\n\n# Function to calculate the covariance\ndef covariance(\n    x_values: list[int],\n    y_values: list[int],\n    x_probabilities: list[float],\n    y_probabilities: list[float],\n) -> float:\n    \"\"\"\n    >>> covariance([1, 2], [-2, 5, 8], [0.7, 0.3], [0.3, 0.5, 0.2])\n    -2.7755575615628914e-17\n    \"\"\"\n    mean_x = expectation(x_values, x_probabilities)\n    mean_y = expectation(y_values, y_probabilities)\n    return sum(\n        (x - mean_x) * (y - mean_y) * px * py\n        for x, px in zip(x_values, x_probabilities)\n        for y, py in zip(y_values, y_probabilities)\n    )\n\n\n# Function to calculate the standard deviation\ndef standard_deviation(variance: float) -> float:\n    \"\"\"\n    >>> standard_deviation(0.21)\n    0.458257569495584\n    \"\"\"\n    return variance**0.5\n\n\nif __name__ == \"__main__\":\n    from doctest import testmod\n\n    testmod()\n    # Input values for X and Y\n    x_vals = input(\"Enter values of X separated by spaces: \").split()\n    y_vals = input(\"Enter values of Y separated by spaces: \").split()\n\n    # Convert input values to integers\n    x_values = [int(x) for x in x_vals]\n    y_values = [int(y) for y in y_vals]\n\n    # Input probabilities for X and Y\n    x_probs = input(\"Enter probabilities for X separated by spaces: \").split()\n    y_probs = input(\"Enter probabilities for Y separated by spaces: \").split()\n    assert len(x_values) == len(x_probs)\n    assert len(y_values) == len(y_probs)\n\n    # Convert input probabilities to floats\n    x_probabilities = [float(p) for p in x_probs]\n    y_probabilities = [float(p) for p in y_probs]\n\n    # Calculate the joint probability distribution\n    jpd = joint_probability_distribution(\n        x_values, y_values, x_probabilities, y_probabilities\n    )\n\n    # Print the joint probability distribution\n    print(\n        \"\\n\".join(\n            f\"P(X={x}, Y={y}) = {probability}\" for (x, y), probability in jpd.items()\n        )\n    )\n    mean_xy = expectation(\n        [x * y for x in x_values for y in y_values],\n        [px * py for px in x_probabilities for py in y_probabilities],\n    )\n    print(f\"x mean: {expectation(x_values, x_probabilities) = }\")\n    print(f\"y mean: {expectation(y_values, y_probabilities) = }\")\n    print(f\"xy mean: {mean_xy}\")\n    print(f\"x: {variance(x_values, x_probabilities) = }\")\n    print(f\"y: {variance(y_values, y_probabilities) = }\")\n    print(f\"{covariance(x_values, y_values, x_probabilities, y_probabilities) = }\")\n    print(f\"x: {standard_deviation(variance(x_values, x_probabilities)) = }\")\n    print(f\"y: {standard_deviation(variance(y_values, y_probabilities)) = }\")\n"
+ },
+ "line_coverage": 1.0,
+ "cases": [
+  {
+   "stdin": "1 2\n-2 5 8\n0.7 0.3\n0.3 0.5 0.2\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=1, Y=-2) = 0.21\nP(X=1, Y=5) = 0.35\nP(X=1, Y=8) = 0.13999999999999999\nP(X=2, Y=-2) = 0.09\nP(X=2, Y=5) = 0.15\nP(X=2, Y=8) = 0.06\nx mean: expectation(x_values, x_probabilities) = 1.2999999999999998\ny mean: expectation(y_values, y_probabilities) = 3.5\nxy mean: 4.55\nx: variance(x_values, x_probabilities) = 0.21000000000000002\ny: variance(y_values, y_probabilities) = 14.25\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = -2.7755575615628914e-17\nx: standard_deviation(variance(x_values, x_probabilities)) = 0.45825756949558405\ny: standard_deviation(variance(y_values, y_probabilities)) = 3.774917217635375\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "3\n7\n1.0\n1.0\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=3, Y=7) = 1.0\nx mean: expectation(x_values, x_probabilities) = 3.0\ny mean: expectation(y_values, y_probabilities) = 7.0\nxy mean: 21.0\nx: variance(x_values, x_probabilities) = 0.0\ny: variance(y_values, y_probabilities) = 0.0\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0.0\nx: standard_deviation(variance(x_values, x_probabilities)) = 0.0\ny: standard_deviation(variance(y_values, y_probabilities)) = 0.0\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1 1 2\n5 5\n0.5 0.3 0.2\n0.6 0.4\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=1, Y=5) = 0.12\nP(X=2, Y=5) = 0.08000000000000002\nx mean: expectation(x_values, x_probabilities) = 1.2\ny mean: expectation(y_values, y_probabilities) = 5.0\nxy mean: 6.0\nx: variance(x_values, x_probabilities) = 0.16\ny: variance(y_values, y_probabilities) = 0.0\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0.0\nx: standard_deviation(variance(x_values, x_probabilities)) = 0.4\ny: standard_deviation(variance(y_values, y_probabilities)) = 0.0\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "0 1 2\n10 20\n0 0 1\n0.5 0.5\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=0, Y=10) = 0.0\nP(X=0, Y=20) = 0.0\nP(X=1, Y=10) = 0.0\nP(X=1, Y=20) = 0.0\nP(X=2, Y=10) = 0.5\nP(X=2, Y=20) = 0.5\nx mean: expectation(x_values, x_probabilities) = 2.0\ny mean: expectation(y_values, y_probabilities) = 15.0\nxy mean: 30.0\nx: variance(x_values, x_probabilities) = 0.0\ny: variance(y_values, y_probabilities) = 25.0\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0.0\nx: standard_deviation(variance(x_values, x_probabilities)) = 0.0\ny: standard_deviation(variance(y_values, y_probabilities)) = 5.0\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1000000 -999999\n123456 0\n0.4 0.6\n0.2 0.8\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=1000000, Y=123456) = 0.08000000000000002\nP(X=1000000, Y=0) = 0.32000000000000006\nP(X=-999999, Y=123456) = 0.12\nP(X=-999999, Y=0) = 0.48\nx mean: expectation(x_values, x_probabilities) = -199999.40000000002\ny mean: expectation(y_values, y_probabilities) = 24691.2\nxy mean: -4938225185.279997\nx: variance(x_values, x_probabilities) = 959999040000.2399\ny: variance(y_values, y_probabilities) = 2438621429.76\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0.0\nx: standard_deviation(variance(x_values, x_probabilities)) = 979795.4072153226\ny: standard_deviation(variance(y_values, y_probabilities)) = 49382.4\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "\n\n\n\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: \nx mean: expectation(x_values, x_probabilities) = 0\ny mean: expectation(y_values, y_probabilities) = 0\nxy mean: 0\nx: variance(x_values, x_probabilities) = 0\ny: variance(y_values, y_probabilities) = 0\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0\nx: standard_deviation(variance(x_values, x_probabilities)) = 0.0\ny: standard_deviation(variance(y_values, y_probabilities)) = 0.0\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "2 4 6\n1\n0.5 0.5 0.5\n1.0\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=2, Y=1) = 0.5\nP(X=4, Y=1) = 0.5\nP(X=6, Y=1) = 0.5\nx mean: expectation(x_values, x_probabilities) = 6.0\ny mean: expectation(y_values, y_probabilities) = 1.0\nxy mean: 6.0\nx: variance(x_values, x_probabilities) = 10.0\ny: variance(y_values, y_probabilities) = 0.0\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0.0\nx: standard_deviation(variance(x_values, x_probabilities)) = 3.1622776601683795\ny: standard_deviation(variance(y_values, y_probabilities)) = 0.0\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "-1 -2\n-3\n0.6 0.4\n1.0\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=-1, Y=-3) = 0.6\nP(X=-2, Y=-3) = 0.4\nx mean: expectation(x_values, x_probabilities) = -1.4\ny mean: expectation(y_values, y_probabilities) = -3.0\nxy mean: 4.2\nx: variance(x_values, x_probabilities) = 0.24\ny: variance(y_values, y_probabilities) = 0.0\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0.0\nx: standard_deviation(variance(x_values, x_probabilities)) = 0.4898979485566356\ny: standard_deviation(variance(y_values, y_probabilities)) = 0.0\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "5\n10\n1\n1\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=5, Y=10) = 1.0\nx mean: expectation(x_values, x_probabilities) = 5.0\ny mean: expectation(y_values, y_probabilities) = 10.0\nxy mean: 50.0\nx: variance(x_values, x_probabilities) = 0.0\ny: variance(y_values, y_probabilities) = 0.0\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0.0\nx: standard_deviation(variance(x_values, x_probabilities)) = 0.0\ny: standard_deviation(variance(y_values, y_probabilities)) = 0.0\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1 1 2\n3 3\n0.2 0.3 0.5\n0.6 0.4\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=1, Y=3) = 0.12\nP(X=2, Y=3) = 0.2\nx mean: expectation(x_values, x_probabilities) = 1.5\ny mean: expectation(y_values, y_probabilities) = 3.0\nxy mean: 4.5\nx: variance(x_values, x_probabilities) = 0.25\ny: variance(y_values, y_probabilities) = 0.0\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0.0\nx: standard_deviation(variance(x_values, x_probabilities)) = 0.5\ny: standard_deviation(variance(y_values, y_probabilities)) = 0.0\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "-1 0 1\n-2 0 4\n0.2 0.0 0.8\n0.3 0.3 0.4\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=-1, Y=-2) = 0.06\nP(X=-1, Y=0) = 0.06\nP(X=-1, Y=4) = 0.08000000000000002\nP(X=0, Y=-2) = 0.0\nP(X=0, Y=0) = 0.0\nP(X=0, Y=4) = 0.0\nP(X=1, Y=-2) = 0.24\nP(X=1, Y=0) = 0.24\nP(X=1, Y=4) = 0.32000000000000006\nx mean: expectation(x_values, x_probabilities) = 0.6000000000000001\ny mean: expectation(y_values, y_probabilities) = 1.0\nxy mean: 0.6000000000000002\nx: variance(x_values, x_probabilities) = 0.6400000000000001\ny: variance(y_values, y_probabilities) = 6.6\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = -2.7755575615628914e-17\nx: standard_deviation(variance(x_values, x_probabilities)) = 0.8\ny: standard_deviation(variance(y_values, y_probabilities)) = 2.569046515733026\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1000000000 2000000000\n1000000000\n0.4 0.6\n1e0\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=1000000000, Y=1000000000) = 0.4\nP(X=2000000000, Y=1000000000) = 0.6\nx mean: expectation(x_values, x_probabilities) = 1600000000.0\ny mean: expectation(y_values, y_probabilities) = 1000000000.0\nxy mean: 1.6e+18\nx: variance(x_values, x_probabilities) = 2.4e+17\ny: variance(y_values, y_probabilities) = 0.0\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0.0\nx: standard_deviation(variance(x_values, x_probabilities)) = 489897948.5566356\ny: standard_deviation(variance(y_values, y_probabilities)) = 0.0\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "01 02\n03\n0.5 0.5\n1\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=1, Y=3) = 0.5\nP(X=2, Y=3) = 0.5\nx mean: expectation(x_values, x_probabilities) = 1.5\ny mean: expectation(y_values, y_probabilities) = 3.0\nxy mean: 4.5\nx: variance(x_values, x_probabilities) = 0.25\ny: variance(y_values, y_probabilities) = 0.0\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0.0\nx: standard_deviation(variance(x_values, x_probabilities)) = 0.5\ny: standard_deviation(variance(y_values, y_probabilities)) = 0.0\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1 2\n-2 5 0\n0.7 0.3\n0.3 0.5 0.2\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=1, Y=-2) = 0.21\nP(X=1, Y=5) = 0.35\nP(X=1, Y=0) = 0.13999999999999999\nP(X=2, Y=-2) = 0.09\nP(X=2, Y=5) = 0.15\nP(X=2, Y=0) = 0.06\nx mean: expectation(x_values, x_probabilities) = 1.2999999999999998\ny mean: expectation(y_values, y_probabilities) = 1.9\nxy mean: 2.47\nx: variance(x_values, x_probabilities) = 0.21000000000000002\ny: variance(y_values, y_probabilities) = 10.09\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 5.551115123125783e-17\nx: standard_deviation(variance(x_values, x_probabilities)) = 0.45825756949558405\ny: standard_deviation(variance(y_values, y_probabilities)) = 3.176476034853718\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "-5\n10\n1\n1\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=-5, Y=10) = 1.0\nx mean: expectation(x_values, x_probabilities) = -5.0\ny mean: expectation(y_values, y_probabilities) = 10.0\nxy mean: -50.0\nx: variance(x_values, x_probabilities) = 0.0\ny: variance(y_values, y_probabilities) = 0.0\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0.0\nx: standard_deviation(variance(x_values, x_probabilities)) = 0.0\ny: standard_deviation(variance(y_values, y_probabilities)) = 0.0\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "\n\n\n\n\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: \nx mean: expectation(x_values, x_probabilities) = 0\ny mean: expectation(y_values, y_probabilities) = 0\nxy mean: 0\nx: variance(x_values, x_probabilities) = 0\ny: variance(y_values, y_probabilities) = 0\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0\nx: standard_deviation(variance(x_values, x_probabilities)) = 0.0\ny: standard_deviation(variance(y_values, y_probabilities)) = 0.0\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "-9 -2\n-3\n0.6 0.4\n1.0\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=-9, Y=-3) = 0.6\nP(X=-2, Y=-3) = 0.4\nx mean: expectation(x_values, x_probabilities) = -6.199999999999999\ny mean: expectation(y_values, y_probabilities) = -3.0\nxy mean: 18.6\nx: variance(x_values, x_probabilities) = 11.76\ny: variance(y_values, y_probabilities) = 0.0\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0.0\nx: standard_deviation(variance(x_values, x_probabilities)) = 3.4292856398964493\ny: standard_deviation(variance(y_values, y_probabilities)) = 0.0\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1000000000 2000000000\n1000000000\n0.4 0.6\n1e1\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=1000000000, Y=1000000000) = 4.0\nP(X=2000000000, Y=1000000000) = 6.0\nx mean: expectation(x_values, x_probabilities) = 1600000000.0\ny mean: expectation(y_values, y_probabilities) = 10000000000.0\nxy mean: 1.6e+19\nx: variance(x_values, x_probabilities) = 2.4e+17\ny: variance(y_values, y_probabilities) = 8.1e+20\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0.0\nx: standard_deviation(variance(x_values, x_probabilities)) = 489897948.5566356\ny: standard_deviation(variance(y_values, y_probabilities)) = 28460498941.515415\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "3\n7\n1.0\n1.1\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=3, Y=7) = 1.1\nx mean: expectation(x_values, x_probabilities) = 3.0\ny mean: expectation(y_values, y_probabilities) = 7.700000000000001\nxy mean: 23.1\nx: variance(x_values, x_probabilities) = 0.0\ny: variance(y_values, y_probabilities) = 0.5390000000000017\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0.0\nx: standard_deviation(variance(x_values, x_probabilities)) = 0.0\ny: standard_deviation(variance(y_values, y_probabilities)) = 0.7341661937191072\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "-1 -2\n-3\n0.6 0.4\n-1.0\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=-1, Y=-3) = -0.6\nP(X=-2, Y=-3) = -0.4\nx mean: expectation(x_values, x_probabilities) = -1.4\ny mean: expectation(y_values, y_probabilities) = 3.0\nxy mean: -4.2\nx: variance(x_values, x_probabilities) = 0.24\ny: variance(y_values, y_probabilities) = -36.0\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = -6.661338147750939e-16\nx: standard_deviation(variance(x_values, x_probabilities)) = 0.4898979485566356\ny: standard_deviation(variance(y_values, y_probabilities)) = (3.6739403974420594e-16+6j)\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "3\n7\n7\n1.0\n1.0\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=3, Y=7) = 7.0\nx mean: expectation(x_values, x_probabilities) = 21.0\ny mean: expectation(y_values, y_probabilities) = 7.0\nxy mean: 147.0\nx: variance(x_values, x_probabilities) = 2268.0\ny: variance(y_values, y_probabilities) = 0.0\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0.0\nx: standard_deviation(variance(x_values, x_probabilities)) = 47.62352359916263\ny: standard_deviation(variance(y_values, y_probabilities)) = 0.0\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "5\n10\n0\n1\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=5, Y=10) = 0.0\nx mean: expectation(x_values, x_probabilities) = 0.0\ny mean: expectation(y_values, y_probabilities) = 10.0\nxy mean: 0.0\nx: variance(x_values, x_probabilities) = 0.0\ny: variance(y_values, y_probabilities) = 0.0\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0.0\nx: standard_deviation(variance(x_values, x_probabilities)) = 0.0\ny: standard_deviation(variance(y_values, y_probabilities)) = 0.0\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2 4 6\n1\n100.5 0.5 0.5\n1.0\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=2, Y=1) = 100.5\nP(X=4, Y=1) = 0.5\nP(X=6, Y=1) = 0.5\nx mean: expectation(x_values, x_probabilities) = 206.0\ny mean: expectation(y_values, y_probabilities) = 1.0\nxy mean: 206.0\nx: variance(x_values, x_probabilities) = 4222810.0\ny: variance(y_values, y_probabilities) = 0.0\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0.0\nx: standard_deviation(variance(x_values, x_probabilities)) = 2054.9476878986484\ny: standard_deviation(variance(y_values, y_probabilities)) = 0.0\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "0 1 2\n10 20\n0 0 1\n0.1 0.5\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=0, Y=10) = 0.0\nP(X=0, Y=20) = 0.0\nP(X=1, Y=10) = 0.0\nP(X=1, Y=20) = 0.0\nP(X=2, Y=10) = 0.1\nP(X=2, Y=20) = 0.5\nx mean: expectation(x_values, x_probabilities) = 2.0\ny mean: expectation(y_values, y_probabilities) = 11.0\nxy mean: 22.0\nx: variance(x_values, x_probabilities) = 0.0\ny: variance(y_values, y_probabilities) = 40.6\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0.0\nx: standard_deviation(variance(x_values, x_probabilities)) = 0.0\ny: standard_deviation(variance(y_values, y_probabilities)) = 6.371812928829597\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "0 -1 2\n10 20\n0 0 1\n0.5 0.5\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=0, Y=10) = 0.0\nP(X=0, Y=20) = 0.0\nP(X=-1, Y=10) = 0.0\nP(X=-1, Y=20) = 0.0\nP(X=2, Y=10) = 0.5\nP(X=2, Y=20) = 0.5\nx mean: expectation(x_values, x_probabilities) = 2.0\ny mean: expectation(y_values, y_probabilities) = 15.0\nxy mean: 30.0\nx: variance(x_values, x_probabilities) = 0.0\ny: variance(y_values, y_probabilities) = 25.0\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0.0\nx: standard_deviation(variance(x_values, x_probabilities)) = 0.0\ny: standard_deviation(variance(y_values, y_probabilities)) = 5.0\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "01 21\n03\n0.5 0.5\n1\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=1, Y=3) = 0.5\nP(X=21, Y=3) = 0.5\nx mean: expectation(x_values, x_probabilities) = 11.0\ny mean: expectation(y_values, y_probabilities) = 3.0\nxy mean: 33.0\nx: variance(x_values, x_probabilities) = 100.0\ny: variance(y_values, y_probabilities) = 0.0\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0.0\nx: standard_deviation(variance(x_values, x_probabilities)) = 10.0\ny: standard_deviation(variance(y_values, y_probabilities)) = 0.0\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "-1 -2\n-3\n0.6 -1.4\n1.0\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=-1, Y=-3) = 0.6\nP(X=-2, Y=-3) = -1.4\nx mean: expectation(x_values, x_probabilities) = 2.1999999999999997\ny mean: expectation(y_values, y_probabilities) = -3.0\nxy mean: -6.599999999999999\nx: variance(x_values, x_probabilities) = -18.551999999999992\ny: variance(y_values, y_probabilities) = 0.0\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0.0\nx: standard_deviation(variance(x_values, x_probabilities)) = (2.6374013482945093e-16+4.307203268943781j)\ny: standard_deviation(variance(y_values, y_probabilities)) = 0.0\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "100 02\n03\n0.5 0.5\n1\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=100, Y=3) = 0.5\nP(X=2, Y=3) = 0.5\nx mean: expectation(x_values, x_probabilities) = 51.0\ny mean: expectation(y_values, y_probabilities) = 3.0\nxy mean: 153.0\nx: variance(x_values, x_probabilities) = 2401.0\ny: variance(y_values, y_probabilities) = 0.0\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0.0\nx: standard_deviation(variance(x_values, x_probabilities)) = 49.0\ny: standard_deviation(variance(y_values, y_probabilities)) = 0.0\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1000000 -999999\n123456 0\n0.2 0.8\n0.4 0.6\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=1000000, Y=123456) = 0.08000000000000002\nP(X=1000000, Y=0) = 0.12\nP(X=-999999, Y=123456) = 0.32000000000000006\nP(X=-999999, Y=0) = 0.48\nx mean: expectation(x_values, x_probabilities) = -599999.2000000001\ny mean: expectation(y_values, y_probabilities) = 49382.4\nxy mean: -29629400494.08001\nx: variance(x_values, x_probabilities) = 639999360000.1602\ny: variance(y_values, y_probabilities) = 3657932144.6400003\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = -1.9073486328125e-06\nx: standard_deviation(variance(x_values, x_probabilities)) = 799999.6000000001\ny: standard_deviation(variance(y_values, y_probabilities)) = 60480.84113700801\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "-1 -3\n-3\n0.6 0.4\n1.0\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: P(X=-1, Y=-3) = 0.6\nP(X=-3, Y=-3) = 0.4\nx mean: expectation(x_values, x_probabilities) = -1.8000000000000003\ny mean: expectation(y_values, y_probabilities) = -3.0\nxy mean: 5.4\nx: variance(x_values, x_probabilities) = 0.96\ny: variance(y_values, y_probabilities) = 0.0\ncovariance(x_values, y_values, x_probabilities, y_probabilities) = 0.0\nx: standard_deviation(variance(x_values, x_probabilities)) = 0.9797958971132712\ny: standard_deviation(variance(y_values, y_probabilities)) = 0.0\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1 2 3\n4\n0.5 0.5\n1.0\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: ",
+   "exit": {
+    "code": 1,
+    "crash": "AssertionError"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "1 2\né ß\n0.5 0.5\n1.0 0.0\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: ",
+   "exit": {
+    "code": 1,
+    "crash": "ValueError: invalid literal for int() with base 10: 'é'"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "\n\n\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: ",
+   "exit": {
+    "code": 1,
+    "crash": "EOFError: EOF when reading a line"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "1 2\n-2 5 8\n0.7 0.3.5\n0.3 0.5 0.2\n",
+   "expected": "Enter values of X separated by spaces: Enter values of Y separated by spaces: Enter probabilities for X separated by spaces: Enter probabilities for Y separated by spaces: ",
+   "exit": {
+    "code": 1,
+    "crash": "ValueError: could not convert string to float: '0.3.5'"
+   },
+   "origin": "error exit"
+  }
+ ]
+}

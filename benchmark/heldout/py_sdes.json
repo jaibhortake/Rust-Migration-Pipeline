@@ -1,0 +1,168 @@
+{
+ "name": "py_sdes",
+ "files": {
+  "sdes.py": "def apply_table(inp, table):\n    \"\"\"\n    >>> apply_table(\"0123456789\", list(range(10)))\n    '9012345678'\n    >>> apply_table(\"0123456789\", list(range(9, -1, -1)))\n    '8765432109'\n    \"\"\"\n    res = \"\"\n    for i in table:\n        res += inp[i - 1]\n    return res\n\n\ndef left_shift(data):\n    \"\"\"\n    >>> left_shift(\"0123456789\")\n    '1234567890'\n    \"\"\"\n    return data[1:] + data[0]\n\n\ndef xor(a, b):\n    \"\"\"\n    >>> xor(\"01010101\", \"00001111\")\n    '01011010'\n    \"\"\"\n    res = \"\"\n    for i in range(len(a)):\n        if a[i] == b[i]:\n            res += \"0\"\n        else:\n            res += \"1\"\n    return res\n\n\ndef apply_sbox(s, data):\n    row = int(\"0b\" + data[0] + data[-1], 2)\n    col = int(\"0b\" + data[1:3], 2)\n    return bin(s[row][col])[2:]\n\n\ndef function(expansion, s0, s1, key, message):\n    left = message[:4]\n    right = message[4:]\n    temp = apply_table(right, expansion)\n    temp = xor(temp, key)\n    left_bin_str = apply_sbox(s0, temp[:4])\n    right_bin_str = apply_sbox(s1, temp[4:])\n    left_bin_str = \"0\" * (2 - len(left_bin_str)) + left_bin_str\n    right_bin_str = \"0\" * (2 - len(right_bin_str)) + right_bin_str\n    temp = apply_table(left_bin_str + right_bin_str, p4_table)\n    temp = xor(left, temp)\n    return temp + right\n\n\nif __name__ == \"__main__\":\n    key = input(\"Enter 10 bit key: \")\n    message = input(\"Enter 8 bit message: \")\n\n    p8_table = [6, 3, 7, 4, 8, 5, 10, 9]\n    p10_table = [3, 5, 2, 7, 4, 10, 1, 9, 8, 6]\n    p4_table = [2, 4, 3, 1]\n    IP = [2, 6, 3, 1, 4, 8, 5, 7]\n    IP_inv = [4, 1, 3, 5, 7, 2, 8, 6]\n    expansion = [4, 1, 2, 3, 2, 3, 4, 1]\n    s0 = [[1, 0, 3, 2], [3, 2, 1, 0], [0, 2, 1, 3], [3, 1, 3, 2]]\n    s1 = [[0, 1, 2, 3], [2, 0, 1, 3], [3, 0, 1, 0], [2, 1, 0, 3]]\n\n    # key generation\n    temp = apply_table(key, p10_table)\n    left = temp[:5]\n    right = temp[5:]\n    left = left_shift(left)\n    right = left_shift(right)\n    key1 = apply_table(left + right, p8_table)\n    left = left_shift(left)\n    right = left_shift(right)\n    left = left_shift(left)\n    right = left_shift(right)\n    key2 = apply_table(left + right, p8_table)\n\n    # encryption\n    temp = apply_table(message, IP)\n    temp = function(expansion, s0, s1, key1, temp)\n    temp = temp[4:] + temp[:4]\n    temp = function(expansion, s0, s1, key2, temp)\n    CT = apply_table(temp, IP_inv)\n    print(\"Cipher text is:\", CT)\n\n    # decryption\n    temp = apply_table(CT, IP)\n    temp = function(expansion, s0, s1, key2, temp)\n    temp = temp[4:] + temp[:4]\n    temp = function(expansion, s0, s1, key1, temp)\n    PT = apply_table(temp, IP_inv)\n    print(\"Plain text after decypting is:\", PT)\n"
+ },
+ "line_coverage": 1.0,
+ "cases": [
+  {
+   "stdin": "1010000010\n01110010",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 01110111\nPlain text after decypting is: 01110010\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "0000000000\n00000000",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 11110000\nPlain text after decypting is: 00000000\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1111111111\n11111111",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 00001111\nPlain text after decypting is: 11111111\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "0101010101\n10101010",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 00101010\nPlain text after decypting is: 10101010\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1100110011\n01é10101",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 00001101\nPlain text after decypting is: 01110101\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1000000001\n00000000",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 00100001\nPlain text after decypting is: 00000000\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "0000000001\n10000000",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 11010011\nPlain text after decypting is: 10000000\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1010011010\n00110011",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 01111000\nPlain text after decypting is: 00110011\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "0011001100\n11100011",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 00110101\nPlain text after decypting is: 11100011\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1010000010\n01110010\n",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 01110111\nPlain text after decypting is: 01110010\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "0000000000\n00000000\n",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 11110000\nPlain text after decypting is: 00000000\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1111111111\n11111111\n",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 00001111\nPlain text after decypting is: 11111111\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1010110101\n00001111\n",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 01001011\nPlain text after decypting is: 00001111\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "0111111110\n01ß01010\n",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 01001111\nPlain text after decypting is: 01101010\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "11001100110011001100\n1010101111001101\n",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 00111100\nPlain text after decypting is: 10101011\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "0000111111\n10000000\n",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 11000101\nPlain text after decypting is: 10000000\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "0101010101\n11110000\n",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 11001010\nPlain text after decypting is: 11110000\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "0011001100\n11100011\n11100011\n",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 00110101\nPlain text after decypting is: 11100011\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "-1100110011\n01é10101",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 10011111\nPlain text after decypting is: 01110101\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1000000001.5\n00000000",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 00100001\nPlain text after decypting is: 00000000\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1111111111\n-11111111",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 00001111\nPlain text after decypting is: 11111111\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "0000000001\n-10000000",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 10000111\nPlain text after decypting is: 11000000\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "-111111110\n01ß01010\n",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 01001011\nPlain text after decypting is: 01101010\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1000000001\n00000000\n00000000\n",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 00100001\nPlain text after decypting is: 00000000\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1010000010.5\n01110010",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 01110111\nPlain text after decypting is: 01110010\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1010000010\n01110010\n01110010\n",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 01110111\nPlain text after decypting is: 01110010\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1010000010\n1110010.5",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 11111100\nPlain text after decypting is: 11000000\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "11001100111\n01é10101",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 00001101\nPlain text after decypting is: 01110101\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "0000000000\n00000000\n00000000\n",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 11110000\nPlain text after decypting is: 00000000\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2000000003\n00000000",
+   "expected": "Enter 10 bit key: Enter 8 bit message: Cipher text is: 00100001\nPlain text after decypting is: 00000000\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1010101010\n1",
+   "expected": "Enter 10 bit key: Enter 8 bit message: ",
+   "exit": {
+    "code": 1,
+    "crash": "IndexError: string index out of range"
+   },
+   "origin": "error exit"
+  }
+ ]
+}

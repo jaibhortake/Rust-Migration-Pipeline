@@ -118,10 +118,18 @@ PY_RULES = [
     (
         "float-print",
         "medium",
-        r"print\([^)]*\b\d+\.\d+|print\([^)]*[^/]/(?!/)",
+        r"print\([^)]*\b\d+\.\d+|print\([^)]*[^/]/(?!/)|(?<![\w.])float\(|:\s*float\b|->\s*float\b",
         "Printing floats",
         "Python prints floats like 1e+16 and 0.1 in shortest repr; Rust's {} differs for large/small magnitudes.",
         "Format explicitly (e.g. {:.6}) to match the original or write a repr-compatible formatter.",
+    ),
+    (
+        "int-parse",
+        "low",
+        r"(?<![\w.])(?:int|float)\((?!\s*\))|\bmap\(\s*(?:int|float)\b",
+        "Reading numbers from text",
+        "int() and float() accept surrounding spaces and underscores (1_000), and int() any number of digits; Rust's parse does not.",
+        "Parse through one helper that trims, handles underscores and fails exactly where Python raises ValueError.",
     ),
     (
         "generator",
@@ -182,6 +190,22 @@ PY_RULES = [
 ]
 
 CPP_RULES = [
+    (
+        "cout-float",
+        "low",
+        r"\b(?:double|float)\b\s*[&*]?\s*\w+",
+        "Printing floating-point numbers",
+        "cout prints 6 significant digits and switches to 1.5e+06 from a million on and to 1e-05 below 0.0001; Rust's {} never does.",
+        "Print every float or double that goes to cout through one helper that reproduces %g.",
+    ),
+    (
+        "cin-extract",
+        "low",
+        r"\bcin\s*(?:\.\s*\w+\s*\([^)]*\)\s*)?>>|\bstringstream\b",
+        "Formatted input with >>",
+        "`cin >> n` stops at the first character that does not fit (3.5 gives 3, and .5 is read next); a failure sets n to 0 and stops all later reads.",
+        "Read through a small Cin struct that keeps its position and a failed flag; do not split the input into words and parse them.",
+    ),
     (
         "tie-order",
         "medium",

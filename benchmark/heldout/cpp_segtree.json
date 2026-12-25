@@ -1,0 +1,169 @@
+{
+ "name": "cpp_segtree",
+ "files": {
+  "segtree.cpp": "/**\n * @file\n * @brief   Implementation of [Segment Tree]\n *          (https://en.wikipedia.org/wiki/Segment_tree) data structure\n *\n * @details\n * A segment tree, also known as a statistic tree, is a tree data structure used\n * for storing information about intervals, or segments. Its classical version\n * allows querying which of the stored segments contain a given point, but our\n * modification allows us to perform (query) any binary operation on any range\n * in the array in O(logN) time. Here, we have used addition (+).\n * For range updates, we have used lazy propagation.\n *\n * * Space Complexity : O(NlogN) \\n\n * * Build Time Complexity : O(NlogN) \\n\n * * Query Time Complexity : O(logN) \\n\n *\n * @author  [Madhav Gaba](https://github.com/madhavgaba)\n * @author  [Soham Roy](https://github.com/sohamroy19)\n */\n\n#include <cassert>   /// for assert\n#include <cmath>     /// for log2\n#include <cstdint>   /// for std::uint64_t\n#include <iostream>  /// for IO operations\n#include <vector>    /// for std::vector\n\n/**\n * @brief   Constructs the initial segment tree\n *\n * @param   arr input to construct the tree out of\n * @param   segtree the segment tree\n * @param   low inclusive lowest index of arr to begin at\n * @param   high inclusive highest index of arr to end at\n * @param   pos index of segtree to fill (eg. root node)\n * @returns void\n */\nvoid ConsTree(const std::vector<int64_t> &arr, std::vector<int64_t> *segtree,\n              uint64_t low, uint64_t high, uint64_t pos) {\n    if (low == high) {\n        (*segtree)[pos] = arr[low];\n        return;\n    }\n\n    uint64_t mid = (low + high) / 2;\n    ConsTree(arr, segtree, low, mid, 2 * pos + 1);\n    ConsTree(arr, segtree, mid + 1, high, 2 * pos + 2);\n    (*segtree)[pos] = (*segtree)[2 * pos + 1] + (*segtree)[2 * pos + 2];\n}\n\n/**\n * @brief   Returns the sum of all elements in a range\n *\n * @param   segtree the segment tree\n * @param   lazy for lazy propagation\n * @param   qlow lower index of the required query\n * @param   qhigh higher index of the required query\n * @param   low lower index of query for this function call\n * @param   high higher index of query for this function call\n * @param   pos index of segtree to consider (eg. root node)\n * @return  result of the range query for this function call\n */\nint64_t query(std::vector<int64_t> *segtree, std::vector<int64_t> *lazy,\n              uint64_t qlow, uint64_t qhigh, uint64_t low, uint64_t high,\n              uint64_t pos) {\n    if (low > high || qlow > high || low > qhigh) {\n        return 0;\n    }\n\n    if ((*lazy)[pos] != 0) {\n        (*segtree)[pos] += (*lazy)[pos] * (high - low + 1);\n\n        if (low != high) {\n            (*lazy)[2 * pos + 1] += (*lazy)[pos];\n            (*lazy)[2 * pos + 2] += (*lazy)[pos];\n        }\n        (*lazy)[pos] = 0;\n    }\n\n    if (qlow <= low && qhigh >= high) {\n        return (*segtree)[pos];\n    }\n\n    uint64_t mid = (low + high) / 2;\n\n    return query(segtree, lazy, qlow, qhigh, low, mid, 2 * pos + 1) +\n           query(segtree, lazy, qlow, qhigh, mid + 1, high, 2 * pos + 2);\n}\n\n/**\n * @brief   Updates a range of the segment tree\n *\n * @param   segtree the segment tree\n * @param   lazy for lazy propagation\n * @param   start lower index of the required query\n * @param   end higher index of the required query\n * @param   delta integer to add to each element of the range\n * @param   low lower index of query for this function call\n * @param   high higher index of query for this function call\n * @param   pos index of segtree to consider (eg. root node)\n * @returns void\n */\nvoid update(std::vector<int64_t> *segtree, std::vector<int64_t> *lazy,\n            int64_t start, int64_t end, int64_t delta, uint64_t low,\n            uint64_t high, uint64_t pos) {\n    if (low > high) {\n        return;\n    }\n\n    if ((*lazy)[pos] != 0) {\n        (*segtree)[pos] += (*lazy)[pos] * (high - low + 1);\n\n        if (low != high) {\n            (*lazy)[2 * pos + 1] += (*lazy)[pos];\n            (*lazy)[2 * pos + 2] += (*lazy)[pos];\n        }\n        (*lazy)[pos] = 0;\n    }\n\n    if (start > high || end < low) {\n        return;\n    }\n\n    if (start <= low && end >= high) {\n        (*segtree)[pos] += delta * (high - low + 1);\n\n        if (low != high) {\n            (*lazy)[2 * pos + 1] += delta;\n            (*lazy)[2 * pos + 2] += delta;\n        }\n\n        return;\n    }\n\n    uint64_t mid = (low + high) / 2;\n\n    update(segtree, lazy, start, end, delta, low, mid, 2 * pos + 1);\n    update(segtree, lazy, start, end, delta, mid + 1, high, 2 * pos + 2);\n    (*segtree)[pos] = (*segtree)[2 * pos + 1] + (*segtree)[2 * pos + 2];\n}\n\n/**\n * @brief   Self-test implementation\n *\n * @returns void\n */\nstatic void test() {\n    auto max = static_cast<int64_t>(2 * pow(2, ceil(log2(7))) - 1);\n    assert(max == 15);\n\n    std::vector<int64_t> arr{1, 2, 3, 4, 5, 6, 7}, lazy(max), segtree(max);\n    ConsTree(arr, &segtree, 0, 7 - 1, 0);\n\n    assert(query(&segtree, &lazy, 1, 5, 0, 7 - 1, 0) == 2 + 3 + 4 + 5 + 6);\n\n    update(&segtree, &lazy, 2, 4, 1, 0, 7 - 1, 0);\n    assert(query(&segtree, &lazy, 1, 5, 0, 7 - 1, 0) == 2 + 4 + 5 + 6 + 6);\n\n    update(&segtree, &lazy, 0, 6, -2, 0, 7 - 1, 0);\n    assert(query(&segtree, &lazy, 0, 4, 0, 7 - 1, 0) == -1 + 0 + 2 + 3 + 4);\n}\n\n/**\n * @brief   Main function\n *\n * @return  0 on exit\n */\nint main() {\n    test();  // run self-test implementations\n\n    std::cout << \"Enter number of elements: \";\n\n    uint64_t n = 0;\n    std::cin >> n;\n\n    auto max = static_cast<uint64_t>(2 * pow(2, ceil(log2(n))) - 1);\n    std::vector<int64_t> arr(n), lazy(max), segtree(max);\n\n    int choice = 0;\n    std::cout << \"\\nDo you wish to enter each number?:\\n\"\n                 \"1: Yes\\n\"\n                 \"0: No (default initialize them to 0)\\n\";\n\n    std::cin >> choice;\n    if (choice == 1) {\n        std::cout << \"Enter \" << n << \" numbers:\\n\";\n        for (int i = 1; i <= n; i++) {\n            std::cout << i << \": \";\n            std::cin >> arr[i];\n        }\n    }\n\n    ConsTree(arr, &segtree, 0, n - 1, 0);\n\n    do {\n        std::cout << \"\\nMake your choice:\\n\"\n                     \"1: Range update (input)\\n\"\n                     \"2: Range query (output)\\n\"\n                     \"0: Exit\\n\";\n        std::cin >> choice;\n\n        if (choice == 1) {\n            std::cout << \"Enter 1-indexed lower bound, upper bound & value:\\n\";\n\n            uint64_t p = 1, q = 1, v = 0;\n            std::cin >> p >> q >> v;\n            update(&segtree, &lazy, p - 1, q - 1, v, 0, n - 1, 0);\n        } else if (choice == 2) {\n            std::cout << \"Enter 1-indexed lower bound & upper bound:\\n\";\n\n            uint64_t p = 1, q = 1;\n            std::cin >> p >> q;\n            std::cout << query(&segtree, &lazy, p - 1, q - 1, 0, n - 1, 0);\n            std::cout << \"\\n\";\n        }\n    } while (choice > 0);\n\n    return 0;\n}\n"
+ },
+ "line_coverage": 0.988,
+ "cases": [
+  {
+   "stdin": "1\n0\n2\n1 1\n1\n1 1 5\n2\n1 1\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n0\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n5\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "10\n0\n1\n5 3 100\n2\n1 10\n1\n2 9 1000000000\n2\n2 9\n2\n1 10\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n0\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n8000000000\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n8000000000\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "5\n0\n1\n1 5 3\n2\n1 5\n1\n3 4 -2\n2\n2 3\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n15\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n4\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "3\n0\n1\n1 3 0\n2\n2 2\n1\n2 2 -5\n2\n1 3\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n0\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n-5\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "2\n0\n1\n1 2 7\n2\n1 1\n2\n2 2\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n7\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n7\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "15\n0\n1\n1 15 1\n1\n5 10 2\n2\n1 15\n2\n5 5\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n27\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n3\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "8\n0\n1\n2 7 3\n1\n4 8 -1\n2\n1 8\n2\n3 4\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n13\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n5\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "5\n0\n1\n1 5 -3\n2\n2 4\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n-9\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "8\n1\n5 5 5 5 5 5 5 5\n1\n2 5 3\n1\n4 8 -2\n2\n1 8\n2\n3 6\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\nEnter 8 numbers:\n1: 2: 3: 4: 5: 6: 7: 8: \nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n37\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n23\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "10\n0\n1\n1 10 1000000000\n2\n5 5\n1\n5 5 -500000000\n2\n1 10\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n1000000000\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n9500000000\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "2\n1\n7 8\n2\n1 2\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\nEnter 2 numbers:\n1: 2: \nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n7\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "4\n0\n1\n1 4 1\n1\n2 3 1\n2\n1 4\n2\n2 2\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n6\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n2\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "6\n0\n2\n1 6\n1\n2 5 2\n2\n3 4\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n0\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n4\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1\n0\n2\n1 0\n1\n1 1 5\n2\n1 1\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n0\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n5\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "8\n0\n1\n2 7 10\n1\n4 8 -1\n2\n1 8\n2\n3 4\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n55\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n19\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "3\n0\n1\n1 3 0\n2\n2 2\n1\n1\n2 2 -5\n2\n1 3\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n0\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "10\n0\n1\n1 10 1000000000\n2\n5 5 5\n1\n5 5 -500000000\n2\n1 10\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n1000000000\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n9500000000\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1\n0\n2\n1 1\n1\n1 1 5\n2\n1 0\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n0\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n5\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "6\n0\n2\n1 6\n1\n100 5 2\n2\n3 4\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n0\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n0\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "10\n1\n1\n1 10 1000000000\n2\n5 5\n1\n5 5 -500000000\n2\n1 10\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\nEnter 10 numbers:\n1: 2: 3: 4: 5: 6: 7: 8: 9: 10: \nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1\n0\n2\n1 1\n1\n1 1 5\n2\n0 1\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n0\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n0\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "3\n0\n1\n1 3 0\n2\n2 2\n1\n2 2 -5\n2 2 -5\n2\n1 3\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n0\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n-5\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n-5\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "5\n0\n0\n1\n1 5 -3\n2\n2 4\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "5\n0\n1\n1 5 3\n2\n1 5\n1\n2\n2 3\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n15\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "4\n0\n1\n1 4 1\n0\n2 3 1\n2\n1 4\n2\n2 2\n1\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "10\n0\n1 10 1000000000\n2\n5 5\n1\n5 5 -500000000\n2\n1 10\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n-499999998\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "5\n0\n1\n1 2 -3\n2\n2 4\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n-3\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "8\n0\n1\n2 7 3\n1\n2\n2\n1 8\n4 8 -1\n3 4\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "6\n1\n2\n1 6\n0\n2 5 2\n2\n3 4\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\nEnter 6 numbers:\n1: 2: 3: 4: 5: 6: \nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n3\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "8\n0\n1\n2 7 3\n1\n4 8 100\n2\n1 8\n2\n3 4\n0\n",
+   "expected": "Enter number of elements: \nDo you wish to enter each number?:\n1: Yes\n0: No (default initialize them to 0)\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound, upper bound & value:\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n518\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\nEnter 1-indexed lower bound & upper bound:\n106\n\nMake your choice:\n1: Range update (input)\n2: Range query (output)\n0: Exit\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "0\n",
+   "expected": "",
+   "exit": {
+    "code": 134,
+    "crash": "terminate called after throwing an instance of 'std::length_error' what(): cannot create std::vector larger than max_size()",
+    "no_output": true
+   },
+   "origin": "error exit"
+  }
+ ]
+}

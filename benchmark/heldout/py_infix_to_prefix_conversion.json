@@ -1,0 +1,186 @@
+{
+ "name": "py_infix_to_prefix_conversion",
+ "files": {
+  "infix_to_prefix_conversion.py": "\"\"\"\nOutput:\n\nEnter an Infix Equation = a + b ^c\n Symbol  |  Stack  | Postfix\n----------------------------\n   c     |         | c\n   ^     | ^       | c\n   b     | ^       | cb\n   +     | +       | cb^\n   a     | +       | cb^a\n         |         | cb^a+\n\n         a+b^c (Infix) ->  +a^bc (Prefix)\n\"\"\"\n\n\ndef infix_2_postfix(infix: str) -> str:\n    \"\"\"\n    >>> infix_2_postfix(\"a+b^c\")  # doctest: +NORMALIZE_WHITESPACE\n     Symbol  |  Stack  | Postfix\n    ----------------------------\n       a     |         | a\n       +     | +       | a\n       b     | +       | ab\n       ^     | +^      | ab\n       c     | +^      | abc\n             | +       | abc^\n             |         | abc^+\n    'abc^+'\n\n    >>> infix_2_postfix(\"1*((-a)*2+b)\")   # doctest: +NORMALIZE_WHITESPACE\n      Symbol  |    Stack     |   Postfix\n    -------------------------------------------\n       1     |              | 1\n       *     | *            | 1\n       (     | *(           | 1\n       (     | *((          | 1\n       -     | *((-         | 1\n       a     | *((-         | 1a\n       )     | *(           | 1a-\n       *     | *(*          | 1a-\n       2     | *(*          | 1a-2\n       +     | *(+          | 1a-2*\n       b     | *(+          | 1a-2*b\n       )     | *            | 1a-2*b+\n             |              | 1a-2*b+*\n    '1a-2*b+*'\n\n    >>> infix_2_postfix(\"\")\n     Symbol  |  Stack  | Postfix\n    ----------------------------\n    ''\n\n    >>> infix_2_postfix(\"(()\")\n    Traceback (most recent call last):\n        ...\n    ValueError: invalid expression\n\n    >>> infix_2_postfix(\"())\")\n    Traceback (most recent call last):\n        ...\n    IndexError: list index out of range\n    \"\"\"\n    stack = []\n    post_fix = []\n    priority = {\n        \"^\": 3,\n        \"*\": 2,\n        \"/\": 2,\n        \"%\": 2,\n        \"+\": 1,\n        \"-\": 1,\n    }  # Priority of each operator\n    print_width = max(len(infix), 7)\n\n    # Print table header for output\n    print(\n        \"Symbol\".center(8),\n        \"Stack\".center(print_width),\n        \"Postfix\".center(print_width),\n        sep=\" | \",\n    )\n    print(\"-\" * (print_width * 3 + 7))\n\n    for x in infix:\n        if x.isalpha() or x.isdigit():\n            post_fix.append(x)  # if x is Alphabet / Digit, add it to Postfix\n        elif x == \"(\":\n            stack.append(x)  # if x is \"(\" push to Stack\n        elif x == \")\":  # if x is \")\" pop stack until \"(\" is encountered\n            if len(stack) == 0:  # close bracket without open bracket\n                raise IndexError(\"list index out of range\")\n\n            while stack[-1] != \"(\":\n                post_fix.append(stack.pop())  # Pop stack & add the content to Postfix\n            stack.pop()\n        elif len(stack) == 0:\n            stack.append(x)  # If stack is empty, push x to stack\n        else:  # while priority of x is not > priority of element in the stack\n            while stack and stack[-1] != \"(\" and priority[x] <= priority[stack[-1]]:\n                post_fix.append(stack.pop())  # pop stack & add to Postfix\n            stack.append(x)  # push x to stack\n\n        print(\n            x.center(8),\n            (\"\".join(stack)).ljust(print_width),\n            (\"\".join(post_fix)).ljust(print_width),\n            sep=\" | \",\n        )  # Output in tabular format\n\n    while len(stack) > 0:  # while stack is not empty\n        if stack[-1] == \"(\":  # open bracket with no close bracket\n            raise ValueError(\"invalid expression\")\n\n        post_fix.append(stack.pop())  # pop stack & add to Postfix\n        print(\n            \" \".center(8),\n            (\"\".join(stack)).ljust(print_width),\n            (\"\".join(post_fix)).ljust(print_width),\n            sep=\" | \",\n        )  # Output in tabular format\n\n    return \"\".join(post_fix)  # return Postfix as str\n\n\ndef infix_2_prefix(infix: str) -> str:\n    \"\"\"\n    >>> infix_2_prefix(\"a+b^c\")  # doctest: +NORMALIZE_WHITESPACE\n     Symbol  |  Stack  | Postfix\n    ----------------------------\n       c     |         | c\n       ^     | ^       | c\n       b     | ^       | cb\n       +     | +       | cb^\n       a     | +       | cb^a\n             |         | cb^a+\n    '+a^bc'\n\n    >>> infix_2_prefix(\"1*((-a)*2+b)\") # doctest: +NORMALIZE_WHITESPACE\n     Symbol  |    Stack     |   Postfix\n    -------------------------------------------\n       (     | (            |\n       b     | (            | b\n       +     | (+           | b\n       2     | (+           | b2\n       *     | (+*          | b2\n       (     | (+*(         | b2\n       a     | (+*(         | b2a\n       -     | (+*(-        | b2a\n       )     | (+*          | b2a-\n       )     |              | b2a-*+\n       *     | *            | b2a-*+\n       1     | *            | b2a-*+1\n             |              | b2a-*+1*\n    '*1+*-a2b'\n\n    >>> infix_2_prefix('')\n     Symbol  |  Stack  | Postfix\n    ----------------------------\n    ''\n\n    >>> infix_2_prefix('(()')\n    Traceback (most recent call last):\n        ...\n    IndexError: list index out of range\n\n    >>> infix_2_prefix('())')\n    Traceback (most recent call last):\n        ...\n    ValueError: invalid expression\n    \"\"\"\n    reversed_infix = list(infix[::-1])  # reverse the infix equation\n\n    for i in range(len(reversed_infix)):\n        match reversed_infix[i]:\n            case \"(\":\n                reversed_infix[i] = \")\"  # change \"(\" to \")\"\n            case \")\":\n                reversed_infix[i] = \"(\"  # change \")\" to \"(\"\n\n    # call infix_2_postfix on Infix, return reverse of Postfix\n    return (infix_2_postfix(\"\".join(reversed_infix)))[::-1]\n\n\nif __name__ == \"__main__\":\n    from doctest import testmod\n\n    testmod()\n\n    Infix = input(\"\\nEnter an Infix Equation = \")  # Input an Infix equation\n    Infix = \"\".join(Infix.split())  # Remove spaces from the input\n    print(\"\\n\\t\", Infix, \"(Infix) -> \", infix_2_prefix(Infix), \"(Prefix)\")\n"
+ },
+ "line_coverage": 1.0,
+ "cases": [
+  {
+   "stdin": "a",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   a     |         | a      \n\n\t a (Infix) ->  a (Prefix)\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "a+b^c",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   c     |         | c      \n   ^     | ^       | c      \n   b     | ^       | cb     \n   +     | +       | cb^    \n   a     | +       | cb^a   \n         |         | cb^a+  \n\n\t a+b^c (Infix) ->  +a^bc (Prefix)\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1*((-a)*2+b)",
+   "expected": "\nEnter an Infix Equation =  Symbol  |    Stack     |   Postfix   \n-------------------------------------------\n   (     | (            |             \n   b     | (            | b           \n   +     | (+           | b           \n   2     | (+           | b2          \n   *     | (+*          | b2          \n   (     | (+*(         | b2          \n   a     | (+*(         | b2a         \n   -     | (+*(-        | b2a         \n   )     | (+*          | b2a-        \n   )     |              | b2a-*+      \n   *     | *            | b2a-*+      \n   1     | *            | b2a-*+1     \n         |              | b2a-*+1*    \n\n\t 1*((-a)*2+b) (Infix) ->  *1+*-a2b (Prefix)\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "12+34",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   4     |         | 4      \n   3     |         | 43     \n   +     | +       | 43     \n   2     | +       | 432    \n   1     | +       | 4321   \n         |         | 4321+  \n\n\t 12+34 (Infix) ->  +1234 (Prefix)\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "a+a+a+a+a+a",
+   "expected": "\nEnter an Infix Equation =  Symbol  |    Stack    |   Postfix  \n----------------------------------------\n   a     |             | a          \n   +     | +           | a          \n   a     | +           | aa         \n   +     | +           | aa+        \n   a     | +           | aa+a       \n   +     | +           | aa+a+      \n   a     | +           | aa+a+a     \n   +     | +           | aa+a+a+    \n   a     | +           | aa+a+a+a   \n   +     | +           | aa+a+a+a+  \n   a     | +           | aa+a+a+a+a \n         |             | aa+a+a+a+a+\n\n\t a+a+a+a+a+a (Infix) ->  +a+a+a+a+aa (Prefix)\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "ß+é*Ω",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   Ω     |         | Ω      \n   *     | *       | Ω      \n   é     | *       | Ωé     \n   +     | +       | Ωé*    \n   ß     | +       | Ωé*ß   \n         |         | Ωé*ß+  \n\n\t ß+é*Ω (Infix) ->  +ß*éΩ (Prefix)\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "(-1)+2",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   2     |         | 2      \n   +     | +       | 2      \n   (     | +(      | 2      \n   1     | +(      | 21     \n   -     | +(-     | 21     \n   )     | +       | 21-    \n         |         | 21-+   \n\n\t (-1)+2 (Infix) ->  +-12 (Prefix)\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "a$b",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   b     |         | b      \n   $     | $       | b      \n   a     | $       | ba     \n         |         | ba$    \n\n\t a$b (Infix) ->  $ab (Prefix)\n",
+   "origin": "model"
+  },
+  {
+   "stdin": " 12 + 34 * 5 ",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   5     |         | 5      \n   *     | *       | 5      \n   4     | *       | 54     \n   3     | *       | 543    \n   +     | +       | 543*   \n   2     | +       | 543*2  \n   1     | +       | 543*21 \n         |         | 543*21+\n\n\t 12+34*5 (Infix) ->  +12*345 (Prefix)\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "é+ß*Ω",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   Ω     |         | Ω      \n   *     | *       | Ω      \n   ß     | *       | Ωß     \n   +     | +       | Ωß*    \n   é     | +       | Ωß*é   \n         |         | Ωß*é+  \n\n\t é+ß*Ω (Infix) ->  +é*ßΩ (Prefix)\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "-12+0",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   0     |         | 0      \n   +     | +       | 0      \n   2     | +       | 02     \n   1     | +       | 021    \n   -     | -       | 021+   \n         |         | 021+-  \n\n\t -12+0 (Infix) ->  -+120 (Prefix)\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "a++b",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   b     |         | b      \n   +     | +       | b      \n   +     | +       | b+     \n   a     | +       | b+a    \n         |         | b+a+   \n\n\t a++b (Infix) ->  +a+b (Prefix)\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "100*((-a)*2+b)",
+   "expected": "\nEnter an Infix Equation =  Symbol  |     Stack      |    Postfix    \n-------------------------------------------------\n   (     | (              |               \n   b     | (              | b             \n   +     | (+             | b             \n   2     | (+             | b2            \n   *     | (+*            | b2            \n   (     | (+*(           | b2            \n   a     | (+*(           | b2a           \n   -     | (+*(-          | b2a           \n   )     | (+*            | b2a-          \n   )     |                | b2a-*+        \n   *     | *              | b2a-*+        \n   0     | *              | b2a-*+0       \n   0     | *              | b2a-*+00      \n   1     | *              | b2a-*+001     \n         |                | b2a-*+001*    \n\n\t 100*((-a)*2+b) (Infix) ->  *100+*-a2b (Prefix)\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2+0",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   0     |         | 0      \n   +     | +       | 0      \n   2     | +       | 02     \n         |         | 02+    \n\n\t 2+0 (Infix) ->  +20 (Prefix)\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "(-1)+-2",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   2     |         | 2      \n   -     | -       | 2      \n   +     | +       | 2-     \n   (     | +(      | 2-     \n   1     | +(      | 2-1    \n   -     | +(-     | 2-1    \n   )     | +       | 2-1-   \n         |         | 2-1-+  \n\n\t (-1)+-2 (Infix) ->  +-1-2 (Prefix)\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "a++中",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   中     |         | 中      \n   +     | +       | 中      \n   +     | +       | 中+     \n   a     | +       | 中+a    \n         |         | 中+a+   \n\n\t a++中 (Infix) ->  +a+中 (Prefix)\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": " 12 + 34 * 2 ",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   2     |         | 2      \n   *     | *       | 2      \n   4     | *       | 24     \n   3     | *       | 243    \n   +     | +       | 243*   \n   2     | +       | 243*2  \n   1     | +       | 243*21 \n         |         | 243*21+\n\n\t 12+34*2 (Infix) ->  +12*342 (Prefix)\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "ß",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   ß     |         | ß      \n\n\t ß (Infix) ->  ß (Prefix)\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "0+0",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   0     |         | 0      \n   +     | +       | 0      \n   0     | +       | 00     \n         |         | 00+    \n\n\t 0+0 (Infix) ->  +00 (Prefix)\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "é",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   é     |         | é      \n\n\t é (Infix) ->  é (Prefix)\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "-12+34",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   4     |         | 4      \n   3     |         | 43     \n   +     | +       | 43     \n   2     | +       | 432    \n   1     | +       | 4321   \n   -     | -       | 4321+  \n         |         | 4321+- \n\n\t -12+34 (Infix) ->  -+1234 (Prefix)\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "(10)+2",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   2     |         | 2      \n   +     | +       | 2      \n   (     | +(      | 2      \n   0     | +(      | 20     \n   1     | +(      | 201    \n   )     | +       | 201    \n         |         | 201+   \n\n\t (10)+2 (Infix) ->  +102 (Prefix)\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "-12+1",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   1     |         | 1      \n   +     | +       | 1      \n   2     | +       | 12     \n   1     | +       | 121    \n   -     | -       | 121+   \n         |         | 121+-  \n\n\t -12+1 (Infix) ->  -+121 (Prefix)\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "-119+0",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   0     |         | 0      \n   +     | +       | 0      \n   9     | +       | 09     \n   1     | +       | 091    \n   1     | +       | 0911   \n   -     | -       | 0911+  \n         |         | 0911+- \n\n\t -119+0 (Infix) ->  -+1190 (Prefix)\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "12+-34",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   4     |         | 4      \n   3     |         | 43     \n   -     | -       | 43     \n   +     | +       | 43-    \n   2     | +       | 43-2   \n   1     | +       | 43-21  \n         |         | 43-21+ \n\n\t 12+-34 (Infix) ->  +12-34 (Prefix)\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "ß++b",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   b     |         | b      \n   +     | +       | b      \n   +     | +       | b+     \n   ß     | +       | b+ß    \n         |         | b+ß+   \n\n\t ß++b (Infix) ->  +ß+b (Prefix)\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "12+10",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   0     |         | 0      \n   1     |         | 01     \n   +     | +       | 01     \n   2     | +       | 012    \n   1     | +       | 0121   \n         |         | 0121+  \n\n\t 12+10 (Infix) ->  +1210 (Prefix)\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "-1+34",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   4     |         | 4      \n   3     |         | 43     \n   +     | +       | 43     \n   1     | +       | 431    \n   -     | -       | 431+   \n         |         | 431+-  \n\n\t -1+34 (Infix) ->  -+134 (Prefix)\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1*((-a)*-2+b)",
+   "expected": "\nEnter an Infix Equation =  Symbol  |     Stack     |    Postfix   \n----------------------------------------------\n   (     | (             |              \n   b     | (             | b            \n   +     | (+            | b            \n   2     | (+            | b2           \n   -     | (-            | b2+          \n   *     | (-*           | b2+          \n   (     | (-*(          | b2+          \n   a     | (-*(          | b2+a         \n   -     | (-*(-         | b2+a         \n   )     | (-*           | b2+a-        \n   )     |               | b2+a-*-      \n   *     | *             | b2+a-*-      \n   1     | *             | b2+a-*-1     \n         |               | b2+a-*-1*    \n\n\t 1*((-a)*-2+b) (Infix) ->  *1-*-a+2b (Prefix)\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "121+34",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   4     |         | 4      \n   3     |         | 43     \n   +     | +       | 43     \n   1     | +       | 431    \n   2     | +       | 4312   \n   1     | +       | 43121  \n         |         | 43121+ \n\n\t 121+34 (Infix) ->  +12134 (Prefix)\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "",
+   "expected": "\nEnter an Infix Equation = ",
+   "exit": {
+    "code": 1,
+    "crash": "EOFError: EOF when reading a line"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "(()",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   (     | (       |        \n   )     |         |        \n",
+   "exit": {
+    "code": 1,
+    "crash": "IndexError: list index out of range"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "())",
+   "expected": "\nEnter an Infix Equation =  Symbol  |  Stack  | Postfix\n----------------------------\n   (     | (       |        \n   (     | ((      |        \n   )     | (       |        \n",
+   "exit": {
+    "code": 1,
+    "crash": "ValueError: invalid expression"
+   },
+   "origin": "error exit"
+  }
+ ]
+}

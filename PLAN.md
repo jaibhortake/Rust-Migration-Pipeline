@@ -25,6 +25,12 @@ The model describes and writes; it never decides whether something is correct. R
 **Behaviour is judged on evidence that is reported.** Coverage, tolerated differences, dropped inputs, missing counterparts and unfinished
 bodies all appear in the report. Anything unverified is named rather than omitted.
 
+**The tests are tested.** A verdict is only as good as its tests, so bugs are planted in the finished Rust and the catch rate is part of the
+confidence. Missed bugs lead to new tests; the original decides what those expect.
+
+**A model may only write what it was shown.** Asked for one function, it sometimes returns the whole file and guesses the rest. Such extra
+functions are discarded. Files under 400 lines are translated whole, because splitting them hides the context without any gain.
+
 **Nothing is cut silently.** Source that does not fit a prompt is refused or named in it, and a reply may only change files the model was shown.
 
 **Both programs are untrusted.** They run in a container that shares nothing with the host. Model replies are untrusted too: paths, crates and
@@ -38,6 +44,6 @@ resumable. Serving many people would need user accounts, a job queue with separa
 `Migration` class are the seams.
 
 ## Not covered
-- Error exits: counted and reported, not compared.
+- The message of an unhandled error (a Python traceback, a C++ abort): the Rust must fail too, but its text is not compared.
 - Plain C and other languages: listed in the assessment, not migrated.
-- Network, GUI, databases, time, randomness: flagged as unsupported.
+- Network, GUI, databases, time, randomness: not supported. Randomness and common network libraries are flagged, others need a manual decision.

@@ -324,3 +324,46 @@ def test_valid_cpp_that_the_parser_does_not_know_is_not_refused():
     s = analyze(build_project({"m.cpp": src}))[0]["summary"]
     assert s["blockers"] == [] and "line 3" in s["warnings"][0]
     assert analyze(build_project({"m.py": "def f(:\n    return 1\nprint(f())\n"}))[0]["summary"]["blockers"]
+
+
+def test_command_lines_written_as_strings_are_understood():
+    from app.verify.cases import parse_cases
+
+    assert parse_cases('["240 46", "", "\'a b\' c"]', args_only=True) == [
+        {"stdin": "", "args": ["240", "46"]},
+        {"stdin": ""},
+        {"stdin": "", "args": ["a b", "c"]},
+    ]
+    assert parse_cases('["{\\"args\\": [\\"-r\\", \\"IV\\"]}"]') == [{"stdin": "", "args": ["-r", "IV"]}]
+    assert parse_cases('["{\\"a\\": 1}", "240 46"]') == [{"stdin": '{"a": 1}'}, {"stdin": "240 46"}]
+
+
+def test_formatted_input_is_a_hazard_with_its_own_inputs():
+    import random
+
+    from app.analysis.assess import analyze
+    from app.analysis.project import build_project
+    from app.knowledge.ontology import select_skills
+    from app.verify.fuzz import mutations
+
+    src = "#include <iostream>\\nint main() {\\n    int n;\\n    std::cin >> n;\\n    std::cout << n;\\n}\\n".replace("\\\\n", "\\n")
+    risks = analyze(build_project({"m.cpp": src}))[0]["risks"]
+    assert any(r["rule"] == "cin-extract" for r in risks)
+    assert "cpp-formatted-input" in {s.name for s in select_skills("cpp", {"risk:cin-extract"})}
+    assert "5.5" in mutations("5", random.Random(1), 30, ["cin-extract"])
+
+
+def test_functions_the_model_was_not_asked_for_are_not_taken_over():
+    from app.pipeline.translate import replace_marked, todo_count
+
+    skeleton = "// @fn a\nfn a() -> i32 { todo!() }\n\n// @fn main\nfn main() { todo!() }\n"
+    reply = '// @fn a\nfn a() -> i32 { helper() }\n// @fn helper\nfn helper() -> i32 { 1 }\n// @fn main\nfn main() { println!("a guess") }\n'
+    text, replaced, unknown = replace_marked(skeleton, reply, ["a"])
+    assert replaced == ["a"] and unknown == ["helper"] and todo_count(text) == 1 and "guess" not in text
+
+
+def test_the_first_difference_shows_invisible_characters():
+    from app.pipeline.runner import first_difference
+
+    assert first_difference("a\nb: \n", "a\nb:\n") == "First difference in line 2: expected 'a\\nb: \\n', got 'a\\nb:\\n'"
+    assert "exit status" in first_difference("a", "a")

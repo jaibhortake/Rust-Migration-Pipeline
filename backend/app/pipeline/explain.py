@@ -43,7 +43,7 @@ EXPLANATIONS: list[tuple[str, str, str, list[str]]] = [
         "Every generated input was rejected by the original program.",
         [
             "Add a short comment at the top of the file describing the expected input format, arguments or files.",
-            "The program must exit normally (exit code 0) on valid input; runs that end in an error are not compared.",
+            "The program must exit normally (exit code 0) on valid input: tests need at least one run that does not end in an error.",
         ],
     ),
     (

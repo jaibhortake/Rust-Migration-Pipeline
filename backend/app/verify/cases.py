@@ -7,6 +7,7 @@ import json
 import posixpath
 import random
 import re
+import shlex
 from collections.abc import Awaitable, Callable
 
 from app.verify.fuzz import minimize, mutations
@@ -14,8 +15,20 @@ from app.verify.fuzz import minimize, mutations
 MAX_ARGS, MAX_ARG_CHARS, MAX_FILES, MAX_FILE_CHARS = 32, 2_000, 10, 100_000
 
 
-def make_case(raw: object) -> dict | None:
-    """A case from model output: a string is stdin; an object may have stdin, args and files. None when unusable."""
+def make_case(raw: object, args_only: bool = False) -> dict | None:
+    """A case from model output: a string is stdin; an object may have stdin, args and files. None when unusable.
+    With args_only (the program never reads stdin) a plain string can only mean a command line."""
+    if isinstance(raw, str) and raw.lstrip().startswith("{"):  # an object that was written as a string
+        try:
+            inner = json.loads(raw)
+            raw = inner if isinstance(inner, dict) and inner and set(inner) <= {"stdin", "args", "files"} else raw
+        except json.JSONDecodeError:
+            pass
+    if isinstance(raw, str) and args_only:
+        try:
+            raw = {"args": shlex.split(raw)}
+        except ValueError:  # unbalanced quotes
+            raw = {"args": raw.split()}
     if isinstance(raw, (int, float)) and not isinstance(raw, bool):
         raw = str(raw)
     if isinstance(raw, str):
@@ -42,7 +55,7 @@ def make_case(raw: object) -> dict | None:
     return case
 
 
-def parse_cases(text: str) -> list[dict]:
+def parse_cases(text: str, args_only: bool = False) -> list[dict]:
     """The JSON array in a model reply. Broken entries are dropped, not guessed at."""
     m = re.search(r"\[.*\]", text, re.DOTALL)
     if not m:
@@ -51,7 +64,7 @@ def parse_cases(text: str) -> list[dict]:
         data = json.loads(m.group(0))
     except json.JSONDecodeError:
         return []
-    return [c for c in map(make_case, data) if c] if isinstance(data, list) else []
+    return [c for c in (make_case(d, args_only) for d in data) if c] if isinstance(data, list) else []
 
 
 def inputs(case: dict) -> dict:

@@ -1,0 +1,144 @@
+{
+ "name": "cpp_topological_sort_by_kahns_algo",
+ "files": {
+  "topological_sort_by_kahns_algo.cpp": "#include <cstdio>\n#include <cstring>\n#include <iostream>\n#include <queue>\n#include <vector>\n\nstd::vector<int> topoSortKahn(int N, const std::vector<std::vector<int> > &adj);\n\nint main() {\n    int nodes = 0, edges = 0;\n    std::cin >> edges >> nodes;\n    if (edges == 0 || nodes == 0) {\n        return 0;\n    }\n    int u = 0, v = 0;\n\n    std::vector<std::vector<int> > graph(nodes);\n    // create graph\n    // example\n    // 6 6\n    // 5 0 5 2 2 3 4 0 4 1 1 3\n\n    for (int i = 0; i < edges; i++) {\n        std::cin >> u >> v;\n        graph[u].push_back(v);\n    }\n\n    std::vector<int> topo = topoSortKahn(nodes, graph);\n    // topologically sorted nodes\n    for (int i = 0; i < nodes; i++) {\n        std::cout << topo[i] << \" \";\n    }\n}\n\nstd::vector<int> topoSortKahn(int V,\n                              const std::vector<std::vector<int> > &adj) {\n    std::vector<bool> vis(V + 1, false);\n    std::vector<int> deg(V + 1, 0);\n    for (int i = 0; i < V; i++) {\n        for (int j : adj[i]) {\n            deg[j]++;\n        }\n    }\n    std::queue<int> q;\n    for (int i = 0; i < V; i++) {\n        if (deg[i] == 0) {\n            q.push(i);\n            vis[i] = true;\n        }\n    }\n    std::vector<int> arr(V + 1, 0);\n    int count = 0;\n    while (!q.empty()) {\n        int cur = q.front();\n        q.pop();\n        arr[count++] = cur;\n        for (int i : adj[cur]) {\n            if (!vis[i]) {\n                deg[i]--;\n                if (deg[i] == 0) {\n                    q.push(i);\n                    vis[i] = true;\n                }\n            }\n        }\n    }\n    return arr;\n}\n"
+ },
+ "line_coverage": 1.0,
+ "cases": [
+  {
+   "stdin": "6 6\n5 0 5 2 2 3 4 0 4 1 1 3\n",
+   "expected": "4 5 1 0 2 3 ",
+   "origin": "model"
+  },
+  {
+   "stdin": "1 1\n0 0\n",
+   "expected": "0 ",
+   "origin": "model"
+  },
+  {
+   "stdin": "5 4\n0 1 0 1 1 2 2 3 0 1\n",
+   "expected": "0 1 2 3 ",
+   "origin": "model"
+  },
+  {
+   "stdin": "3 3\n0 1 1 2 2 0\n",
+   "expected": "0 0 0 ",
+   "origin": "model"
+  },
+  {
+   "stdin": "2 2\n0 1\n1 é ß\n",
+   "expected": "0 0 ",
+   "origin": "model"
+  },
+  {
+   "stdin": "9 10\n0 1 1 2 2 3 3 4 4 5 5 6 6 7 7 8 8 9\n",
+   "expected": "0 1 2 3 4 5 6 7 8 9 ",
+   "origin": "model"
+  },
+  {
+   "stdin": "3 0\n0 1 1 2 2 0\n",
+   "expected": "",
+   "origin": "model"
+  },
+  {
+   "stdin": "0 5\n",
+   "expected": "",
+   "origin": "model"
+  },
+  {
+   "stdin": "3 4\n0 1 1 2 2 3\n",
+   "expected": "0 1 2 3 ",
+   "origin": "model"
+  },
+  {
+   "stdin": "0 0\n",
+   "expected": "",
+   "origin": "model"
+  },
+  {
+   "stdin": "5 4\n0 1 0 1 1 2 2 3 0 2\n",
+   "expected": "0 1 2 3 ",
+   "origin": "model"
+  },
+  {
+   "stdin": "2 4\n0 1 2 3\n",
+   "expected": "0 2 1 3 ",
+   "origin": "model"
+  },
+  {
+   "stdin": "2 3\n0 1 1 é\n",
+   "expected": "2 0 0 ",
+   "origin": "model"
+  },
+  {
+   "stdin": "6 6\n5 0 0 2 2 3 4 0 4 1 1 3\n",
+   "expected": "4 5 1 0 2 3 ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "-3 4\n0 1 1 2 2 3\n",
+   "expected": "0 1 2 3 ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "9 10\n0 1 1 2 2 3 1 4 4 5 5 6 6 7 7 8 8 9\n",
+   "expected": "0 1 2 4 3 5 6 7 8 9 ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1 5\n",
+   "expected": "1 2 3 4 0 ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "0 0 0\n",
+   "expected": "",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "9 10\n0 1 1 2 2 3 3 4 4 5 5 6 6 7 7 8 8 9\n0 1 1 2 2 3 3 4 4 5 5 6 6 7 7 8 8 9\n",
+   "expected": "0 1 2 3 4 5 6 7 8 9 ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "100 5\n",
+   "expected": "1 2 3 4 0 ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "0 -5\n",
+   "expected": "",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2 3\n1 1 1 é\n",
+   "expected": "2 0 0 ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "10\n0 1 1 2 2 3 3 4 4 5 5 6 6 7 7 8 8 9\n",
+   "expected": "",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2 2\n0 1\n0 1\n1 é ß\n",
+   "expected": "0 1 ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2 3\n0 0 1 é\n",
+   "expected": "1 2 0 ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2 4\n0 1 1 3\n",
+   "expected": "0 2 1 3 ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "6 6\n5 0 5 2 2 3 4.5 0 4 1 1 3\n",
+   "expected": "1 4 5 0 2 3 ",
+   "origin": "random variation"
+  }
+ ]
+}

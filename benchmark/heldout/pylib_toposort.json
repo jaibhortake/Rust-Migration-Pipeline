@@ -1,0 +1,160 @@
+{
+ "name": "pylib_toposort",
+ "files": {
+  "toposort.py": "#######################################################################\n# Implements a topological sort algorithm.\n#\n# Copyright 2014-2021 True Blade Systems, Inc.\n#\n# Licensed under the Apache License, Version 2.0 (the \"License\");\n# you may not use this file except in compliance with the License.\n# You may obtain a copy of the License at\n#\n# http://www.apache.org/licenses/LICENSE-2.0\n#\n# Unless required by applicable law or agreed to in writing, software\n# distributed under the License is distributed on an \"AS IS\" BASIS,\n# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n# See the License for the specific language governing permissions and\n# limitations under the License.\n#\n# Notes:\n#  Based on http://code.activestate.com/recipes/578272-topological-sort\n#   with these major changes:\n#    Added unittests.\n#    Deleted doctests (maybe not the best idea in the world, but it cleans\n#     up the docstring).\n#    Moved functools import to the top of the file.\n#    Changed assert to a ValueError.\n#    Changed iter[items|keys] to [items|keys], for python 3\n#     compatibility. I don't think it matters for python 2 these are\n#     now lists instead of iterables.\n#    Copy the input so as to leave it unmodified.\n#    Renamed function from toposort2 to toposort.\n#    Handle empty input.\n#    Switch tests to use set literals.\n#\n########################################################################\n\n__all__ = [\"toposort\", \"toposort_flatten\", \"CircularDependencyError\"]\n__version__ = \"1.10\"\n\n\nclass CircularDependencyError(ValueError):\n    def __init__(self, data):\n        s = f\"Circular dependencies exist among these items: {{{', '.join(f'{key}:{value}' for key, value in data.items())}}}\"\n        super(CircularDependencyError, self).__init__(s)\n        self.data = data\n\n\ndef toposort(data):\n    \"\"\"\\\nDependencies are expressed as a dictionary whose keys are items\nand whose values are a set of dependent items. Output is a list of\nsets in topological order. The first set consists of items with no\ndependences, each subsequent set consists of items that depend upon\nitems in the preceeding sets.\"\"\"\n\n    # Special case empty input.\n    if len(data) == 0:\n        return\n\n    # Copy the input so as to leave it unmodified.\n    # Discard self-dependencies and copy two levels deep.\n    data = {item: set(e for e in dep if e != item) for item, dep in data.items()}\n\n    # Find all items that don't depend on anything.\n    extra_items_in_deps = {value for values in data.values() for value in values} - set(\n        data.keys()\n    )\n    # The line below does N unions of value sets, which is much slower than the\n    # set comprehension above which does 1 union of N value sets. The speedup\n    # gain is around 200x on a graph with 190k nodes.\n    # extra_items_in_deps = _reduce(set.union, data.values()) - set(data.keys())\n\n    # Add empty dependences where needed.\n    data.update({item: set() for item in extra_items_in_deps})\n    while True:\n        ordered = set(item for item, dep in data.items() if len(dep) == 0)\n        if not ordered:\n            break\n        yield ordered\n        data = {\n            item: (dep - ordered) for item, dep in data.items() if item not in ordered\n        }\n    if len(data) != 0:\n        raise CircularDependencyError(data)\n\n\ndef toposort_flatten(data, sort=True):\n    \"\"\"\\\nReturns a single list of dependencies. For any set returned by\ntoposort(), those items are sorted and appended to the result (just to\nmake the results deterministic).\"\"\"\n\n    result = []\n    for d in toposort(data):\n        result.extend((sorted if sort else list)(d))\n    return result\n",
+  "migrator_driver.py": "#!/usr/bin/env python3\nimport sys\nimport json\nfrom toposort import toposort, toposort_flatten, CircularDependencyError\n\ndef _convert_json_to_depdict(text):\n    # Parse JSON text into a dict whose values are sets (if lists provided).\n    data = json.loads(text)\n    if type(data) is not dict:\n        raise ValueError(\"expected object\")\n    out = {}\n    for k, v in data.items():\n        if type(v) is list:\n            out[k] = set(v)\n        else:\n            # Accept e.g. null -> None, numbers, strings, but put as-is in a set if hashable\n            out[k] = set(v) if type(v) is list else set(v) if type(v) is set else set(v) if type(v) is tuple else v\n            # The above line will likely raise for unsupported types; let caller handle\n    return out\n\ndef _format_value(v):\n    t = type(v)\n    if t is bool:\n        return \"true\" if v else \"false\"\n    if t is float:\n        return \"%.6f\" % v\n    if t is int:\n        return str(v)\n    if t is str:\n        return v\n    if t is list or t is tuple:\n        # represent sequence as [elem elem]\n        return \"[\" + \" \".join(_format_value(x) for x in v) + \"]\"\n    if t is set:\n        # sort for determinism, convert elements to strings\n        try:\n            sorted_elems = sorted(v, key=lambda x: str(x))\n        except Exception:\n            sorted_elems = list(v)\n        return \"(\" + \" \".join(_format_value(x) for x in sorted_elems) + \")\"\n    if t is dict:\n        # represent dict as {k:v k2:v2}\n        items = []\n        try:\n            keys = sorted(v.keys(), key=lambda x: str(x))\n        except Exception:\n            keys = list(v.keys())\n        for k in keys:\n            items.append(f\"{_format_value(k)}:{_format_value(v[k])}\")\n        return \"{\" + \" \".join(items) + \"}\"\n    if v is None:\n        return \"\"\n    return str(v)\n\ndef _print_result(res):\n    # Print one line. If list at top level, print elements space-separated.\n    t = type(res)\n    if t is list:\n        print(\" \".join(_format_value(x) for x in res))\n    else:\n        out = _format_value(res)\n        print(out)\n\nif __name__ == \"__main__\":\n    for raw in sys.stdin:\n        line = raw.rstrip(\"\\n\")\n        if not line:\n            # still produce output? treat empty line as error per malformed\n            print(\"error\")\n            continue\n        parts = line.split(None, 1)\n        name = parts[0]\n        rest = parts[1] if len(parts) > 1 else None\n\n        try:\n            if name == \"toposort\":\n                # one text argument: JSON object describing dependencies\n                if rest is None:\n                    print(\"error\"); continue\n                try:\n                    data = _convert_json_to_depdict(rest)\n                except Exception:\n                    print(\"error\"); continue\n                try:\n                    groups = list(toposort(data))\n                    _print_result(groups)\n                except Exception:\n                    print(\"error\")\n                continue\n\n            if name == \"toposort_flatten\":\n                # one text argument: JSON object describing dependencies\n                if rest is None:\n                    print(\"error\"); continue\n                try:\n                    data = _convert_json_to_depdict(rest)\n                except Exception:\n                    print(\"error\"); continue\n                try:\n                    flat = toposort_flatten(data)\n                    _print_result(flat)\n                except Exception:\n                    print(\"error\")\n                continue\n\n            if name == \"CircularDependencyError\":\n                # one text argument: JSON object passed to constructor\n                if rest is None:\n                    print(\"error\"); continue\n                try:\n                    data = _convert_json_to_depdict(rest)\n                except Exception:\n                    print(\"error\"); continue\n                try:\n                    ex = CircularDependencyError(data)\n                    _print_result(str(ex))\n                except Exception:\n                    print(\"error\")\n                continue\n\n            # Unknown name\n            print(\"?\")\n        except Exception:\n            # Any unexpected failure\n            print(\"error\")\n"
+ },
+ "line_coverage": 1.0,
+ "cases": [
+  {
+   "stdin": "toposort {\"a\": [\"b\"]}\ntoposort_flatten {\"a\": [\"b\"]}\ntoposort {}\nfoo {\"x\": []}\n\n",
+   "expected": "(b) (a)\nb a\n\n?\nerror\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "toposort {\"a\": [\"b\"], \"b\": [\"a\"]}\ntoposort_flatten {\"a\": [\"b\"], \"b\": [\"a\"]}\nCircularDependencyError {\"a\": [\"b\"], \"b\": [\"a\"]}\n",
+   "expected": "error\nerror\nCircular dependencies exist among these items: {a:{'b'}, b:{'a'}}\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "toposort {\"a\": null}\ntoposort {\"num\": 0, \"zero\": [0]}\ntoposort {\"a\": \"éé\"}\ntoposort {\"a\": {\"x\": [\"y\"]}}\n",
+   "expected": "error\nerror\n(é) (a)\n(x) (a)\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "CircularDependencyError {\"α\": [\"β\"], \"β\": [\"α\"]}\ntoposort_flatten {\"x\": [\"y\", \"z\", \"y\"], \"y\": [\"é\", \"a\"], \"z\": []}\ntoposort {\"dup\": [\"a\", \"a\", \"b\"]}\nCircularDependencyError {}\n?\n",
+   "expected": "Circular dependencies exist among these items: {α:{'β'}, β:{'α'}}\na z é y x\n(a b) (dup)\nCircular dependencies exist among these items: {}\n?\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "toposort\ntoposort_flatten [1,2,3]\nCircularDependencyError []\nunknown\n",
+   "expected": "error\nerror\nerror\n?\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "toposort {\"a\": [-1, 0, \"0\"]}\ntoposort_flatten {\"f\": [1.5, 2.0], \"g\": []}\nCircularDependencyError {\"mix\": [null, 1, \"s\"]}\n",
+   "expected": "(-1 0 0) (a)\nerror\nCircular dependencies exist among these items: {mix:{None, 1, 's'}}\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "toposort {\"a\": [\"b\"], \"b\": []}\ntoposort_flatten {\"a\": [\"b\"], \"b\": []}\nCircularDependencyError {\"a\": [\"b\"], \"b\": []}\nunknowncmd {\"a\": []}\n",
+   "expected": "(b) (a)\nb a\nCircular dependencies exist among these items: {a:{'b'}, b:set()}\n?\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "toposort {}\ntoposort_flatten {}\n\ntoposort\ntoposort {bad]\n",
+   "expected": "\n\nerror\nerror\nerror\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "toposort []\ntoposort_flatten null\nCircularDependencyError 42\ntoposort \"string\"\ntoposort [1,2,3]\n",
+   "expected": "error\nerror\nerror\nerror\nerror\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "toposort {\"a\": [\"b\"], \"b\": [\"a\"]}\ntoposort_flatten {\"x\": [\"y\"], \"y\": [\"z\"], \"z\": [\"x\"]}\nCircularDependencyError {\"a\": [\"b\"], \"b\": [\"a\"]}\nCircularDependencyError {\"x\": [\"y\"], \"y\": [\"z\"], \"z\": [\"x\"]}\n",
+   "expected": "error\nerror\nCircular dependencies exist among these items: {a:{'b'}, b:{'a'}}\nCircular dependencies exist among these items: {x:{'y'}, y:{'z'}, z:{'x'}}\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "toposort {\"n\":[0,0,-1,true,\"0\"], \"0\": [], \"migré\": [\"café\",\"a\"], \"café\": []}\ntoposort_flatten {\"n\":[0,0,-1,true,\"0\"], \"0\": [], \"migré\": [\"café\",\"a\"], \"café\": []}\ntoposort {\"aa\":[\"bb\"], \"bb\": [], \"é\": [\"aa\"]}\nCircularDependencyError {\"n\":[0,-1], \"0\": []}\n",
+   "expected": "(-1 0 0 true a café) (migré n)\nerror\n(bb) (aa) (é)\nCircular dependencies exist among these items: {n:{0, -1}, 0:set()}\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "toposort {\"a\":[1], \"1\": []}\ntoposort_flatten {\"a\":[1], \"1\": []}\ntoposort {\"x\":[\"x\"]}\ntoposort_flatten {\"x\":[\"x\"]}\n",
+   "expected": "(1 1) (a)\nerror\n(x)\nx\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "CircularDependencyError\nCircularDependencyError {\"single\": null}\n\n",
+   "expected": "error\nCircular dependencies exist among these items: {single:None}\nerror\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "toposort {\"AA\":[\"bb\",\"cc\"], \"bb\": [], \"cc\": []}\ntoposort_flatten {\"AA\":[\"bb\",\"cc\"], \"bb\": [], \"cc\": []}\nmystery {}\ntoposort {\"éa\":[\"bb\"], \"bb\": []}\n",
+   "expected": "(bb cc) (AA)\nbb cc AA\n?\n(bb) (éa)\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "toposort {\"a\": [\"b\"]}\ntoposort_flatten {\"a\": [\"b\"]}\ntoposort_flatten {\"a\": [\"b\"]}\ntoposort {}\nfoo {\"x\": []}\n\n",
+   "expected": "(b) (a)\nb a\nb a\n\n?\nerror\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "toposort {\"a\": [\"b\"], \"b\": [\"a\"]}\nCircularDependencyError {\"a\": [\"b\"], \"b\": [\"a\"]}\ntoposort_flatten {\"a\": [\"b\"], \"b\": [\"a\"]}\n",
+   "expected": "error\nCircular dependencies exist among these items: {a:{'b'}, b:{'a'}}\nerror\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "toposort []\ntoposort_flatten null\nCircularDependencyError -42\ntoposort \"string\"\ntoposort [1,2,3]\n",
+   "expected": "error\nerror\nerror\nerror\nerror\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "toposort {\"a\": null}\ntoposort {\"num\": 0, \"zero\": [0]}\ntoposort {\"a\": \"éé\"}\ntoposort {\"a\": \"éé\"}\ntoposort {\"a\": {\"x\": [\"y\"]}}\n",
+   "expected": "error\nerror\n(é) (a)\n(é) (a)\n(x) (a)\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "toposort {\"AA\":[\"bb\",\"cc\"], \"bb\": [], \"cc\": []}\nmystery {}\ntoposort {\"éa\":[\"bb\"], \"bb\": []}\n",
+   "expected": "(bb cc) (AA)\n?\n(bb) (éa)\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "toposort\ntoposort_flatten [1,2,3]\nCircularDependencyError []\n",
+   "expected": "error\nerror\nerror\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "toposort []\nCircularDependencyError 42\ntoposort \"string\"\ntoposort [1,2,3]\n",
+   "expected": "error\nerror\nerror\nerror\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "toposort {\"n\":[0,0,-1.5,true,\"0\"], \"0\": [], \"migré\": [\"café\",\"a\"], \"café\": []}\ntoposort_flatten {\"n\":[0,0,-1,true,\"0\"], \"0\": [], \"migré\": [\"café\",\"a\"], \"café\": []}\ntoposort {\"aa\":[\"bb\"], \"bb\": [], \"é\": [\"aa\"]}\nCircularDependencyError {\"n\":[0,-1], \"0\": []}\n",
+   "expected": "(-1.500000 0 0 true a café) (migré n)\nerror\n(bb) (aa) (é)\nCircular dependencies exist among these items: {n:{0, -1}, 0:set()}\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "toposort {\"n\":[0,0,-1,true,\"0\"], \"0\": [], \"migré\": [\"café\",\"a\"], \"café\": []}\ntoposort_flatten {\"n\":[0,0,-1,true,\"0\"], \"0\": [], \"migré\": [\"café\",\"a\"], \"café\": []}\nCircularDependencyError {\"n\":[0,-1], \"0\": []}\n",
+   "expected": "(-1 0 0 true a café) (migré n)\nerror\nCircular dependencies exist among these items: {n:{0, -1}, 0:set()}\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "toposort {\"AA\":[\"bb\",\"cc\"], \"bb\": [], \"cc\": []}\ntoposort_flatten {\"AA\":[\"bb\",\"cc\"], \"bb\": [], \"cc\": []}\nmystery {} {}\ntoposort {\"éa\":[\"bb\"], \"bb\": []}\n",
+   "expected": "(bb cc) (AA)\nbb cc AA\n?\n(bb) (éa)\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "toposort {\"a\": [\"b\"], \"b\":\ntoposort_flatten {\"x\": [\"y\"], \"y\": [\"z\"], \"z\": [\"x\"]}\nCircularDependencyError {\"a\": [\"b\"], \"b\": [\"a\"]}\nCircularDependencyError {\"x\": [\"y\"], \"y\": [\"z\"], \"z\": [\"x\"]}\n",
+   "expected": "error\nerror\nCircular dependencies exist among these items: {a:{'b'}, b:{'a'}}\nCircular dependencies exist among these items: {x:{'y'}, y:{'z'}, z:{'x'}}\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "toposort {\"a\":[1], \"1\": []}\ntoposort_flatten {\"a\":[1], \"1\": []}\ntoposort_flatten {\"x\":[\"x\"]}\ntoposort {\"x\":[\"x\"]}\n",
+   "expected": "(1 1) (a)\nerror\nx\n(x)\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "ßoposort {\"a\": [\"b\"]}\ntoposort_flatten {\"a\": [\"b\"]}\ntoposort {}\nfoo {\"x\": []}\n\n",
+   "expected": "?\nb a\n\n?\nerror\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "toposort {\"a\":[1], \"1\": []}\ntoposort_flatten {\"a\":[1], \"1\": []}\ntoposort_flatten {\"x\":[\"x\"]}\n",
+   "expected": "(1 1) (a)\nerror\nx\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "toposort {\"a\": [\"b\"], \"b\": [\"a\"]}\nCircularDependencyError {\"a\": [\"b\"], \"b\": [\"a\"]}\nCircularDependencyError {\"x\": [\"y\"], \"y\": [\"z\"], \"z\": [\"x\"]}\n",
+   "expected": "error\nCircular dependencies exist among these items: {a:{'b'}, b:{'a'}}\nCircular dependencies exist among these items: {x:{'y'}, y:{'z'}, z:{'x'}}\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "toposort {\"a\": [\"b\"]}\ntoposort {}\nfoo {\"x\": []}\n\n",
+   "expected": "(b) (a)\n\n?\nerror\n",
+   "origin": "random variation"
+  }
+ ]
+}

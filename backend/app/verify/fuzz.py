@@ -20,11 +20,14 @@ HAZARD_OPS: dict[str, list[str]] = {
     "dict-order": ["dup_token", "shuffle_tokens"],
     "set-order": ["dup_token", "shuffle_tokens"],
     "round": ["half"],
-    "float-print": ["huge", "tiny"],
+    "float-print": ["huge", "tiny", "wide"],
+    "cout-float": ["wide", "wide", "half"],
+    "int-parse": ["loose", "half"],
     "str-index": ["empty_token", "dup_token", "accent"],
     "recursion": ["grow", "grow"],
     "char-arith": ["boundary"],
     "uninit": ["boundary", "dup_line"],
+    "cin-extract": ["half", "misfit", "misfit"],
     "manual-memory": ["dup_line", "drop_line", "grow"],
     "pointer-arith": ["dup_line", "drop_line", "boundary"],
 }
@@ -47,6 +50,9 @@ def hazard_hints(rules: list[str]) -> list[str]:
         "exceptions": "inputs that trigger every error path (invalid values, missing items, division by zero)",
         "generator": "empty sequences and sequences consumed more than once",
         "char-arith": "characters at the ends of their ranges (a, z, 0, 9) and non-letters",
+        "cout-float": "results of a million and more, below 0.0001, and with more than 6 significant digits",
+        "int-parse": "numbers written unusually ( 7 , +7, 1_000) and text that is not a number (3.5 for an integer, abc)",
+        "cin-extract": "numbers that fit their type only in part (3.5, 12abc), do not fit at all (abc, 99999999999) or are missing at the end",
         "uninit": "code paths that read a variable before any assignment",
         "manual-memory": "insert/remove sequences that empty the structure and refill it",
         "pointer-arith": "removing the first, last and only elements; empty lists",
@@ -72,7 +78,7 @@ def mutations(seed: str, rng: random.Random, n: int = 6, hazards: list[str] | No
             break
         op = rng.choice(ops)
         m = seed
-        if op in ("boundary", "negate", "grow", "shrink", "huge", "tiny", "half") and nums:
+        if op in ("boundary", "negate", "grow", "shrink", "huge", "tiny", "half", "misfit", "wide", "loose") and nums:
             tok = rng.choice(nums)
             v = int(tok.group())
             new = {
@@ -83,6 +89,9 @@ def mutations(seed: str, rng: random.Random, n: int = 6, hazards: list[str] | No
                 "huge": str(rng.choice([2**31 - 1, 2**31, 2**63 - 1, 10**18, -(2**63)])),
                 "tiny": "0",
                 "half": f"{v}.5",
+                "wide": rng.choice(["1500000", "1234567.8", "0.00001234", "0.1", "1e7"]),
+                "loose": rng.choice([f" {v} ", f"+{abs(v)}", "1_000", f"{v}x", "1e3"]),
+                "misfit": rng.choice([f"{v}x", "x", f"+{abs(v)}", "99999999999", f"{v}-1"]),
             }[op]
             m = seed[: tok.start()] + new + seed[tok.end() :]
         elif op == "dup_line" and len(lines) > 1:

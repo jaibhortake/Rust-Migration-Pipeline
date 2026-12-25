@@ -1,0 +1,204 @@
+{
+ "name": "py_dijkstra_2",
+ "files": {
+  "dijkstra_2.py": "def print_dist(dist, v) -> None:\n    \"\"\"\n    Print vertex distances.\n    >>> print_dist([0.0, 5.0, 8.0, 9.0], 4)\n    Vertex Distance\n    0    0\n    1    5\n    2    8\n    3    9\n    >>> print_dist([0.0, float('inf')], 2)\n    Vertex Distance\n    0    0\n    1    INF\n    >>> print_dist([0.0], 1)\n    Vertex Distance\n    0    0\n    \"\"\"\n    print(\"Vertex Distance\")\n    for i in range(v):\n        if dist[i] != float(\"inf\"):\n            print(i, \"  \", int(dist[i]))\n        else:\n            print(i, \"  \", \"INF\")\n\n\ndef min_dist(mdist, vset, v):\n    \"\"\"\n    Returns the vertex with the minimum distance from the source vertex\n    that has not yet been visited.\n\n    >>> min_dist([0, 4, 2, float('inf')], [True, False, False, False], 4)\n    2\n    >>> min_dist([0, 4, 2, 1], [True, False, True, False], 4)\n    3\n    >>> min_dist([0, 4, 2, 1], [True, True, True, True], 4)\n    -1\n    >>> min_dist([float('inf'), float('inf')], [False, False], 2)\n    -1\n    >>> min_dist([0, 1, 6], [True, False, False], 3)\n    1\n    \"\"\"\n    min_val = float(\"inf\")\n    min_ind = -1\n    for i in range(v):\n        if (not vset[i]) and mdist[i] < min_val:\n            min_ind = i\n            min_val = mdist[i]\n    return min_ind\n\n\ndef dijkstra(graph, v, src) -> None:\n    \"\"\"\n    Runs Dijkstra's algorithm and prints distances.\n\n    Calculate the shortest path from source to all other vertices\n    using Dijkstra's algorithm.\n\n    >>> g = [\n    ...     [0.0, 5.0, float('inf'), 10.0],\n    ...     [float('inf'), 0.0, 3.0, float('inf')],\n    ...     [float('inf'), float('inf'), 0.0, 1.0],\n    ...     [float('inf'), float('inf'), float('inf'), 0.0],\n    ... ]\n    >>> dijkstra(g, 4, 0)\n    Vertex Distance\n    0    0\n    1    5\n    2    8\n    3    9\n    >>> g2 = [\n    ...     [0.0, float('inf')],\n    ...     [float('inf'), 0.0],\n    ... ]\n    >>> dijkstra(g2, 2, 0)\n    Vertex Distance\n    0    0\n    1    INF\n    >>> dijkstra([[0.0]], 1, 0)\n    Vertex Distance\n    0    0\n    >>> graph = [[0.0, 1.0, 6.0],\\\n                [float(\"inf\"), 0.0, 3.0],\\\n                [float(\"inf\"), float(\"inf\"), 0.0]]\n    >>> dijkstra(graph, 3, 0) # doctest: +NORMALIZE_WHITESPACE\n    Vertex Distance\n    0    0\n    1    1\n    2    4\n    \"\"\"\n    mdist = [float(\"inf\") for _ in range(v)]\n    vset = [False for _ in range(v)]\n    mdist[src] = 0.0\n\n    for _ in range(v - 1):\n        u = min_dist(mdist, vset, v)\n        vset[u] = True\n\n        for i in range(v):\n            if (\n                (not vset[i])\n                and graph[u][i] != float(\"inf\")\n                and mdist[u] + graph[u][i] < mdist[i]\n            ):\n                mdist[i] = mdist[u] + graph[u][i]\n\n    print_dist(mdist, v)\n\n\nif __name__ == \"__main__\":\n    V = int(input(\"Enter number of vertices: \").strip())\n    E = int(input(\"Enter number of edges: \").strip())\n\n    graph = [[float(\"inf\") for i in range(V)] for j in range(V)]\n\n    for i in range(V):\n        graph[i][i] = 0.0\n\n    for i in range(E):\n        print(\"\\nEdge \", i + 1)\n        src = int(input(\"Enter source:\").strip())\n        dst = int(input(\"Enter destination:\").strip())\n        weight = float(input(\"Enter weight:\").strip())\n        graph[src][dst] = weight\n\n    gsrc = int(input(\"\\nEnter shortest path source:\").strip())\n    dijkstra(graph, V, gsrc)\n"
+ },
+ "line_coverage": 1.0,
+ "cases": [
+  {
+   "stdin": "1\n0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEnter shortest path source:Vertex Distance\n0    0\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "4\n4\n0\n1\n5.0\n0\n3\n10.0\n1\n2\n3.0\n2\n3\n1.0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEdge  3\nEnter source:Enter destination:Enter weight:\nEdge  4\nEnter source:Enter destination:Enter weight:\nEnter shortest path source:Vertex Distance\n0    0\n1    5\n2    8\n3    9\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "3\n3\n0\n1\n10.0\n0\n1\n2.0\n1\n2\n5.0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEdge  3\nEnter source:Enter destination:Enter weight:\nEnter shortest path source:Vertex Distance\n0    0\n1    2\n2    7\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "3\n2\n0\n1\n-5.0\n1\n2\n2.0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEnter shortest path source:Vertex Distance\n0    0\n1    -5\n2    -3\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "4\n2\n-1\n0\n7.0\n0\n-2\n3.0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEnter shortest path source:Vertex Distance\n0    0\n1    INF\n2    3\n3    INF\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "6\n8\n0\n1\n10.0\n0\n2\n3.0\n1\n2\n1.0\n2\n1\n4.0\n1\n3\n2.0\n2\n3\n8.0\n3\n4\n2.0\n4\n5\n1000000.0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEdge  3\nEnter source:Enter destination:Enter weight:\nEdge  4\nEnter source:Enter destination:Enter weight:\nEdge  5\nEnter source:Enter destination:Enter weight:\nEdge  6\nEnter source:Enter destination:Enter weight:\nEdge  7\nEnter source:Enter destination:Enter weight:\nEdge  8\nEnter source:Enter destination:Enter weight:\nEnter shortest path source:Vertex Distance\n0    0\n1    7\n2    3\n3    9\n4    11\n5    1000011\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "2\n0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEnter shortest path source:Vertex Distance\n0    0\n1    INF\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "3\n2\n0\n1\n-2.0\n1\n2\n-3.0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEnter shortest path source:Vertex Distance\n0    0\n1    -2\n2    -5\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "3\n4\n0\n1\n7.0\n0\n1\n2.0\n1\n1\n0.0\n2\n0\n4.5\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEdge  3\nEnter source:Enter destination:Enter weight:\nEdge  4\nEnter source:Enter destination:Enter weight:\nEnter shortest path source:Vertex Distance\n0    0\n1    2\n2    INF\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "5\n5\n0\n1\n0.0\n1\n2\n1.5\n2\n3\n1000000.0\n3\n4\n2.5\n0\n4\n50.0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEdge  3\nEnter source:Enter destination:Enter weight:\nEdge  4\nEnter source:Enter destination:Enter weight:\nEdge  5\nEnter source:Enter destination:Enter weight:\nEnter shortest path source:Vertex Distance\n0    0\n1    0\n2    1\n3    1000001\n4    50\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "4\n3\n0\n1\n2e0\n1\n2\n3.00\n2\n3\n1.0\n3\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEdge  3\nEnter source:Enter destination:Enter weight:\nEnter shortest path source:Vertex Distance\n0    INF\n1    INF\n2    INF\n3    0\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1\n-1\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEnter shortest path source:Vertex Distance\n0    0\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "4\n4\n3\n1\n5.0\n0\n0\n10.0\n1\n2\n3.0\n2\n3\n1.0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEdge  3\nEnter source:Enter destination:Enter weight:\nEdge  4\nEnter source:Enter destination:Enter weight:\nEnter shortest path source:Vertex Distance\n0    0\n1    INF\n2    INF\n3    INF\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "4\n2\n-1\n0\n7.0\n0\n-2\n3.0\n1\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEnter shortest path source:Vertex Distance\n0    INF\n1    0\n2    INF\n3    INF\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "6\n8\n0\n1\n10.0\n0\n2\n3.0\n1\n2\n1.0\n2\n1\n4.0\n4\n3\n2.0\n2\n3\n8.0\n3\n4\n2.0\n1\n5\n1000000.0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEdge  3\nEnter source:Enter destination:Enter weight:\nEdge  4\nEnter source:Enter destination:Enter weight:\nEdge  5\nEnter source:Enter destination:Enter weight:\nEdge  6\nEnter source:Enter destination:Enter weight:\nEdge  7\nEnter source:Enter destination:Enter weight:\nEdge  8\nEnter source:Enter destination:Enter weight:\nEnter shortest path source:Vertex Distance\n0    0\n1    7\n2    3\n3    11\n4    13\n5    1000007\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "3\n2\n0\n1\n-1.0\n1\n2\n-3.0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEnter shortest path source:Vertex Distance\n0    0\n1    -1\n2    -4\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "31\n2\n0\n1\n-2.0\n1\n2\n-3.0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEnter shortest path source:Vertex Distance\n0    0\n1    -2\n2    -5\n3    INF\n4    INF\n5    INF\n6    INF\n7    INF\n8    INF\n9    INF\n10    INF\n11    INF\n12    INF\n13    INF\n14    INF\n15    INF\n16    INF\n17    INF\n18    INF\n19    INF\n20    INF\n21    INF\n22    INF\n23    INF\n24    INF\n25    INF\n26    INF\n27    INF\n28    INF\n29    INF\n30    INF\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "5\n5\n0\n1\n0.0\n1\n2\n1.5\n2\n3\n1000000.0\n3\n4\n2.5\n1\n4\n50.0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEdge  3\nEnter source:Enter destination:Enter weight:\nEdge  4\nEnter source:Enter destination:Enter weight:\nEdge  5\nEnter source:Enter destination:Enter weight:\nEnter shortest path source:Vertex Distance\n0    0\n1    0\n2    1\n3    1000001\n4    50\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "10\n0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEnter shortest path source:Vertex Distance\n0    0\n1    INF\n2    INF\n3    INF\n4    INF\n5    INF\n6    INF\n7    INF\n8    INF\n9    INF\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "6\n8\n0\n1\n10.0\n0\n2\n3.0\n1\n2\n1.0\n2\n1\n4.0\n1\n3\n2.0\n2\n3\n8.0\n3\n4\n2.0\n4\n5\n1000000.0\n0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEdge  3\nEnter source:Enter destination:Enter weight:\nEdge  4\nEnter source:Enter destination:Enter weight:\nEdge  5\nEnter source:Enter destination:Enter weight:\nEdge  6\nEnter source:Enter destination:Enter weight:\nEdge  7\nEnter source:Enter destination:Enter weight:\nEdge  8\nEnter source:Enter destination:Enter weight:\nEnter shortest path source:Vertex Distance\n0    0\n1    7\n2    3\n3    9\n4    11\n5    1000011\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "5\n5\n0\n1\n0.0\n1\n2\n1.5\n2\n3\n1000000.0\n3\n4\n2.2\n0\n4\n50.0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEdge  3\nEnter source:Enter destination:Enter weight:\nEdge  4\nEnter source:Enter destination:Enter weight:\nEdge  5\nEnter source:Enter destination:Enter weight:\nEnter shortest path source:Vertex Distance\n0    0\n1    0\n2    1\n3    1000001\n4    50\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "6\n8\n0\n1\n10.0\n0\n2\n3.0\n1\n2\n1.0\n2\n1\n4.0\n1\n3\n2.0\n-2\n3\n8.0\n3\n4\n2.0\n4\n5\n1000000.0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEdge  3\nEnter source:Enter destination:Enter weight:\nEdge  4\nEnter source:Enter destination:Enter weight:\nEdge  5\nEnter source:Enter destination:Enter weight:\nEdge  6\nEnter source:Enter destination:Enter weight:\nEdge  7\nEnter source:Enter destination:Enter weight:\nEdge  8\nEnter source:Enter destination:Enter weight:\nEnter shortest path source:Vertex Distance\n0    0\n1    7\n2    3\n3    9\n4    11\n5    1000011\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "3\n2\n0\n1\n-2.1\n1\n2\n-3.0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEnter shortest path source:Vertex Distance\n0    0\n1    -2\n2    -5\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "6\n8\n0\n1\n10.0\n0\n2\n3.0\n1\n2\n1.0\n2\n1\n100.0\n1\n3\n2.0\n2\n3\n8.0\n3\n4\n2.0\n4\n5\n1000000.0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEdge  3\nEnter source:Enter destination:Enter weight:\nEdge  4\nEnter source:Enter destination:Enter weight:\nEdge  5\nEnter source:Enter destination:Enter weight:\nEdge  6\nEnter source:Enter destination:Enter weight:\nEdge  7\nEnter source:Enter destination:Enter weight:\nEdge  8\nEnter source:Enter destination:Enter weight:\nEnter shortest path source:Vertex Distance\n0    0\n1    10\n2    3\n3    11\n4    13\n5    1000013\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "3\n2\n0\n1\n-2.0\n0\n2\n-3.0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEnter shortest path source:Vertex Distance\n0    0\n1    -2\n2    -3\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "100\n2\n0\n1\n-5.0\n1\n2\n2.0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEnter shortest path source:Vertex Distance\n0    0\n1    -5\n2    -3\n3    INF\n4    INF\n5    INF\n6    INF\n7    INF\n8    INF\n9    INF\n10    INF\n11    INF\n12    INF\n13    INF\n14    INF\n15    INF\n16    INF\n17    INF\n18    INF\n19    INF\n20    INF\n21    INF\n22    INF\n23    INF\n24    INF\n25    INF\n26    INF\n27    INF\n28    INF\n29    INF\n30    INF\n31    INF\n32    INF\n33    INF\n34    INF\n35    INF\n36    INF\n37    INF\n38    INF\n39    INF\n40    INF\n41    INF\n42    INF\n43    INF\n44    INF\n45    INF\n46    INF\n47    INF\n48    INF\n49    INF\n50    INF\n51    INF\n52    INF\n53    INF\n54    INF\n55    INF\n56    INF\n57    INF\n58    INF\n59    INF\n60    INF\n61    INF\n62    INF\n63    INF\n64    INF\n65    INF\n66    INF\n67    INF\n68    INF\n69    INF\n70    INF\n71    INF\n72    INF\n73    INF\n74    INF\n75    INF\n76    INF\n77    INF\n78    INF\n79    INF\n80    INF\n81    INF\n82    INF\n83    INF\n84    INF\n85    INF\n86    INF\n87    INF\n88    INF\n89    INF\n90    INF\n91    INF\n92    INF\n93    INF\n94    INF\n95    INF\n96    INF\n97    INF\n98    INF\n99    INF\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2\n0\n1\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEnter shortest path source:Vertex Distance\n0    INF\n1    0\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "3\n0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEnter shortest path source:Vertex Distance\n0    0\n1    INF\n2    INF\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "6\n8\n0\n1\n10.0\n0\n2\n3.0\n1\n2\n1.0\n2\n1\n4.0\n1\n3\n-2.0\n2\n3\n8.0\n3\n4\n2.0\n4\n5\n1000000.0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEdge  3\nEnter source:Enter destination:Enter weight:\nEdge  4\nEnter source:Enter destination:Enter weight:\nEdge  5\nEnter source:Enter destination:Enter weight:\nEdge  6\nEnter source:Enter destination:Enter weight:\nEdge  7\nEnter source:Enter destination:Enter weight:\nEdge  8\nEnter source:Enter destination:Enter weight:\nEnter shortest path source:Vertex Distance\n0    0\n1    7\n2    3\n3    5\n4    7\n5    1000007\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "3\n2\n0\n1\n-3.0\n1\n2\n-3.0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEnter shortest path source:Vertex Distance\n0    0\n1    -3\n2    -6\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2\n1\n0\n1\n5é\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:",
+   "exit": {
+    "code": 1,
+    "crash": "ValueError: could not convert string to float: '5é'"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "0\n0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEnter shortest path source:",
+   "exit": {
+    "code": 1,
+    "crash": "IndexError: list assignment index out of range"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "3\n1\n3\n1\n4.0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:",
+   "exit": {
+    "code": 1,
+    "crash": "IndexError: list index out of range"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "6\n8\n0\n1\n10.0\n0\n2\n3.0\n2\n1.0\n2\n1\n4.0\n1\n3\n2.0\n2\n3\n8.0\n3\n4\n2.0\n4\n5\n1000000.0\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:Enter weight:\nEdge  2\nEnter source:Enter destination:Enter weight:\nEdge  3\nEnter source:Enter destination:",
+   "exit": {
+    "code": 1,
+    "crash": "ValueError: invalid literal for int() with base 10: '1.0'"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "1\n100\n0\n",
+   "expected": "Enter number of vertices: Enter number of edges: \nEdge  1\nEnter source:Enter destination:",
+   "exit": {
+    "code": 1,
+    "crash": "EOFError: EOF when reading a line"
+   },
+   "origin": "error exit"
+  }
+ ]
+}

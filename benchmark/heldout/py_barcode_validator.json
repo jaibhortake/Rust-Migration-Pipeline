@@ -1,0 +1,186 @@
+{
+ "name": "py_barcode_validator",
+ "files": {
+  "barcode_validator.py": "\"\"\"\nhttps://en.wikipedia.org/wiki/Check_digit#Algorithms\n\"\"\"\n\n\ndef get_check_digit(barcode: int) -> int:\n    \"\"\"\n    Returns the last digit of barcode by excluding the last digit first\n    and then computing to reach the actual last digit from the remaining\n    12 digits.\n\n    >>> get_check_digit(8718452538119)\n    9\n    >>> get_check_digit(87184523)\n    5\n    >>> get_check_digit(87193425381086)\n    9\n    >>> [get_check_digit(x) for x in range(0, 100, 10)]\n    [0, 7, 4, 1, 8, 5, 2, 9, 6, 3]\n    \"\"\"\n    barcode //= 10  # exclude the last digit\n    checker = False\n    s = 0\n\n    # extract and check each digit\n    while barcode != 0:\n        mult = 1 if checker else 3\n        s += mult * (barcode % 10)\n        barcode //= 10\n        checker = not checker\n\n    return (10 - (s % 10)) % 10\n\n\ndef is_valid(barcode: int) -> bool:\n    \"\"\"\n    Checks for length of barcode and last-digit\n    Returns boolean value of validity of barcode\n\n    >>> is_valid(8718452538119)\n    True\n    >>> is_valid(87184525)\n    False\n    >>> is_valid(87193425381089)\n    False\n    >>> is_valid(0)\n    False\n    >>> is_valid(dwefgiweuf)\n    Traceback (most recent call last):\n        ...\n    NameError: name 'dwefgiweuf' is not defined\n    \"\"\"\n    return len(str(barcode)) == 13 and get_check_digit(barcode) == barcode % 10\n\n\ndef get_barcode(barcode: str) -> int:\n    \"\"\"\n    Returns the barcode as an integer\n\n    >>> get_barcode(\"8718452538119\")\n    8718452538119\n    >>> get_barcode(\"dwefgiweuf\")\n    Traceback (most recent call last):\n        ...\n    ValueError: Barcode 'dwefgiweuf' has alphabetic characters.\n    \"\"\"\n    if str(barcode).isalpha():\n        msg = f\"Barcode '{barcode}' has alphabetic characters.\"\n        raise ValueError(msg)\n    if int(barcode) < 0:\n        raise ValueError(\"The entered barcode has a negative value. Try again.\")\n    return int(barcode)\n\n\nif __name__ == \"__main__\":\n    import doctest\n\n    doctest.testmod()\n    \"\"\"\n    Enter a barcode.\n\n    \"\"\"\n    barcode = get_barcode(input(\"Barcode: \").strip())\n\n    if is_valid(barcode):\n        print(f\"'{barcode}' is a valid barcode.\")\n    else:\n        print(f\"'{barcode}' is NOT a valid barcode.\")\n"
+ },
+ "line_coverage": 1.0,
+ "cases": [
+  {
+   "stdin": "8718452538119",
+   "expected": "Barcode: '8718452538119' is a valid barcode.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "8718452538118",
+   "expected": "Barcode: '8718452538118' is NOT a valid barcode.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "87184523",
+   "expected": "Barcode: '87184523' is NOT a valid barcode.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "0",
+   "expected": "Barcode: '0' is NOT a valid barcode.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "0123456789012",
+   "expected": "Barcode: '123456789012' is NOT a valid barcode.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "+8718452538119",
+   "expected": "Barcode: '8718452538119' is a valid barcode.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1111111111111",
+   "expected": "Barcode: '1111111111111' is NOT a valid barcode.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "87184525",
+   "expected": "Barcode: '87184525' is NOT a valid barcode.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1111111111116",
+   "expected": "Barcode: '1111111111116' is a valid barcode.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "87193425381086",
+   "expected": "Barcode: '87193425381086' is NOT a valid barcode.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "+0123456789012",
+   "expected": "Barcode: '123456789012' is NOT a valid barcode.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "10",
+   "expected": "Barcode: '10' is NOT a valid barcode.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "+4359226269059",
+   "expected": "Barcode: '4359226269059' is NOT a valid barcode.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "+1",
+   "expected": "Barcode: '1' is NOT a valid barcode.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "+246913578025",
+   "expected": "Barcode: '246913578025' is NOT a valid barcode.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "11111111111111",
+   "expected": "Barcode: '11111111111111' is NOT a valid barcode.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "87184525381191",
+   "expected": "Barcode: '87184525381191' is NOT a valid barcode.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "871934253810861",
+   "expected": "Barcode: '871934253810861' is NOT a valid barcode.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "555555555558",
+   "expected": "Barcode: '555555555558' is NOT a valid barcode.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2",
+   "expected": "Barcode: '2' is NOT a valid barcode.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "+0",
+   "expected": "Barcode: '0' is NOT a valid barcode.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "43596712690543",
+   "expected": "Barcode: '43596712690543' is NOT a valid barcode.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "100",
+   "expected": "Barcode: '100' is NOT a valid barcode.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1",
+   "expected": "Barcode: '1' is NOT a valid barcode.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "+1234567890121",
+   "expected": "Barcode: '1234567890121' is NOT a valid barcode.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "+100",
+   "expected": "Barcode: '100' is NOT a valid barcode.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "43592262",
+   "expected": "Barcode: '43592262' is NOT a valid barcode.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "871845231",
+   "expected": "Barcode: '871845231' is NOT a valid barcode.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "+87184525381191",
+   "expected": "Barcode: '87184525381191' is NOT a valid barcode.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "17436905076237",
+   "expected": "Barcode: '17436905076237' is NOT a valid barcode.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "\n",
+   "expected": "Barcode: ",
+   "exit": {
+    "code": 1,
+    "crash": "ValueError: invalid literal for int() with base 10: ''"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "-8718452538119",
+   "expected": "Barcode: ",
+   "exit": {
+    "code": 1,
+    "crash": "ValueError: The entered barcode has a negative value. Try again."
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "éß",
+   "expected": "Barcode: ",
+   "exit": {
+    "code": 1,
+    "crash": "ValueError: Barcode 'éß' has alphabetic characters."
+   },
+   "origin": "error exit"
+  }
+ ]
+}

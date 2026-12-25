@@ -1,0 +1,168 @@
+{
+ "name": "py_is_ipv6_address_valid",
+ "files": {
+  "is_ipv6_address_valid.py": "\"\"\"\nValidate IPv6 addresses (full and compressed forms).\n\nReferences:\n- Wikipedia: https://en.wikipedia.org/wiki/IPv6_address\n- RFC 4291: https://tools.ietf.org/html/rfc4291\n\nRules implemented (subset of RFC 4291):\n- Hex groups are 1-4 hex digits (0-9, a-f, A-F).\n- Exactly 8 groups in total. A single '::' may compress one or more groups of\n  zeros. No more than one '::' is allowed.\n- No leading/trailing single ':' (e.g., ':1:2::' is invalid).\n- Does NOT support IPv4-mapped endings like '::ffff:192.0.2.128'.\n\nExamples (doctests):\n\n>>> is_ipv6_address_valid(\"2001:0db8:85a3:0000:0000:8a2e:0370:7334\")\nTrue\n>>> is_ipv6_address_valid(\"2001:db8:85a3:0:0:8A2E:0370:7334\")\nTrue\n>>> is_ipv6_address_valid(\"2001:db8:85a3::8A2E:0370:7334\")  # '::' compresses two groups\nTrue\n>>> is_ipv6_address_valid(\"::1\")  # loopback, 7 groups compressed\nTrue\n>>> is_ipv6_address_valid(\"2001:db8::\")  # trailing compression is OK\nTrue\n>>> is_ipv6_address_valid(\"::\")  # all groups compressed\nTrue\n\nInvalids:\n\n>>> is_ipv6_address_valid(\"\")  # empty\nFalse\n>>> is_ipv6_address_valid(\"2001:db8:85a3:::8a2e:370:7334\")  # multiple '::'\nFalse\n>>> is_ipv6_address_valid(\"2001:db8:85a3:0:0:8a2e:370:7334:abcd\")  # 9 groups\nFalse\n>>> is_ipv6_address_valid(\"2001:db8:85a3:0:0:8a2e:0370:g334\")  # non-hex char\nFalse\n>>> is_ipv6_address_valid(\"2001:db8:85a3:0:0:8a2e:0370:\")  # trailing ':'\nFalse\n>>> is_ipv6_address_valid(\":2001:db8::1\")  # leading ':'\nFalse\n>>> is_ipv6_address_valid(\"a::b:c:d:e:f:g:h\")  # '::' compresses zero groups (already 8)\nFalse\n>>> is_ipv6_address_valid(\"1::1:1:1:1:1:1:1\")  # same idea; zero groups compressed\nFalse\n\"\"\"\n\n_HEX_DIGITS = set(\"0123456789abcdefABCDEF\")\n\n\ndef _is_valid_group(group: str) -> bool:\n    \"\"\"Return True iff group is 1-4 hex digits.\n    Args:\n        group (str): The hex group to validate.\n\n    Returns:\n        bool: True if the group is 1-4 hex digits, False otherwise.\n\n    Examples:\n\n    >>> _is_valid_group(\"1\")\n    True\n    >>> _is_valid_group(\"abcd\")\n    True\n    >>> _is_valid_group(\"12345\")  # too long\n    False\n    >>> _is_valid_group(\"g\")  # non-hex character\n    False\n    \"\"\"\n    return 1 <= len(group) <= 4 and all(ch in _HEX_DIGITS for ch in group)\n\n\ndef is_ipv6_address_valid(address: str) -> bool:\n    \"\"\"\n    Return True iff `address` is a valid IPv6 address in full or compressed form.\n\n    See module docstring for rules and doctests.\n    \"\"\"\n    # Early validation checks combined\n    if not address:\n        return False\n\n    if (address.startswith(\":\") and not address.startswith(\"::\")) or (\n        address.endswith(\":\") and not address.endswith(\"::\")\n    ):\n        return False\n\n    # Check for invalid triple-colon or more\n    if \":::\" in address:\n        return False\n\n    double_colon_count = address.count(\"::\")\n    if double_colon_count > 1:\n        return False\n\n    if double_colon_count == 0:\n        # No compression: must be exactly 8 non-empty groups.\n        parts: list[str] = address.split(\":\")\n        return (\n            len(parts) == 8\n            and all(part != \"\" for part in parts)\n            and all(_is_valid_group(part) for part in parts)\n        )\n\n    # With compression: split once on '::' into left and right sides.\n    left, right = address.split(\"::\", 1)\n\n    left_groups = [g for g in left.split(\":\") if g != \"\"] if left else []\n    right_groups = [g for g in right.split(\":\") if g != \"\"] if right else []\n\n    # Validate: valid hex groups, proper count, and actual compression\n    total_groups = len(left_groups) + len(right_groups)\n    return (\n        total_groups < 8  # '::' must compress at least one group\n        and all(_is_valid_group(g) for g in left_groups + right_groups)\n    )\n\n\nif __name__ == \"__main__\":\n    from doctest import testmod\n\n    testmod()\n    ip = input().strip()\n    valid_or_invalid = \"valid\" if is_ipv6_address_valid(ip) else \"invalid\"\n    print(f\"{ip} is a {valid_or_invalid} IPv6 address.\")\n"
+ },
+ "line_coverage": 1.0,
+ "cases": [
+  {
+   "stdin": "2001:0db8:85a3:0000:0000:8a2e:0370:7334",
+   "expected": "2001:0db8:85a3:0000:0000:8a2e:0370:7334 is a valid IPv6 address.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "2001:db8:85a3::8A2E:0370:7334",
+   "expected": "2001:db8:85a3::8A2E:0370:7334 is a valid IPv6 address.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "::1",
+   "expected": "::1 is a valid IPv6 address.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "::",
+   "expected": ":: is a valid IPv6 address.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "2001::db8::1",
+   "expected": "2001::db8::1 is a invalid IPv6 address.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "2001:db8:85a3:0:0:8a2e:0370:g334",
+   "expected": "2001:db8:85a3:0:0:8a2e:0370:g334 is a invalid IPv6 address.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "2001:db8:85a3:0:0:8a2e:370:7334:abcd",
+   "expected": "2001:db8:85a3:0:0:8a2e:370:7334:abcd is a invalid IPv6 address.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "a::b:c:d:e:f:g:h",
+   "expected": "a::b:c:d:e:f:g:h is a invalid IPv6 address.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": ":2001:db8::1",
+   "expected": ":2001:db8::1 is a invalid IPv6 address.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "2001:db8::éß",
+   "expected": "2001:db8::éß is a invalid IPv6 address.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "2001:db8:85a3:0:0:8A2E:0370:7334",
+   "expected": "2001:db8:85a3:0:0:8A2E:0370:7334 is a valid IPv6 address.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "2001:db8::",
+   "expected": "2001:db8:: is a valid IPv6 address.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "FE80:0000:0000:0000:0202:B3FF:FE1E:8329",
+   "expected": "FE80:0000:0000:0000:0202:B3FF:FE1E:8329 is a valid IPv6 address.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "2001:db8:85a3:::8a2e:370:7334",
+   "expected": "2001:db8:85a3:::8a2e:370:7334 is a invalid IPv6 address.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "2001:db8:85a3:0:0:8a2e:0370:ß334",
+   "expected": "2001:db8:85a3:0:0:8a2e:0370:ß334 is a invalid IPv6 address.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "2001:0db8:85a0:0000:0000:8a2e:0370:7334",
+   "expected": "2001:0db8:85a0:0000:0000:8a2e:0370:7334 is a valid IPv6 address.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2001:db8:85a3:-1:0:8a2e:0370:ß334",
+   "expected": "2001:db8:85a3:-1:0:8a2e:0370:ß334 is a invalid IPv6 address.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2001::d中8::1",
+   "expected": "2001::d中8::1 is a invalid IPv6 address.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2001:0db8:85a3:0000:0000:8a2e:0370:7334.5",
+   "expected": "2001:0db8:85a3:0000:0000:8a2e:0370:7334.5 is a invalid IPv6 address.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2001:db8:85a3:::8a2.5e:370:7334",
+   "expected": "2001:db8:85a3:::8a2.5e:370:7334 is a invalid IPv6 address.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "FE80:0000:0000:0000:0202:B3FF:FE1.5E:8329",
+   "expected": "FE80:0000:0000:0000:0202:B3FF:FE1.5E:8329 is a invalid IPv6 address.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "FE801:0000:0000:0000:0202:B3FF:FE1E:8329",
+   "expected": "FE801:0000:0000:0000:0202:B3FF:FE1E:8329 is a invalid IPv6 address.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2001:db8:85a-3:0:0:8a2e:0370:g334",
+   "expected": "2001:db8:85a-3:0:0:8a2e:0370:g334 is a invalid IPv6 address.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2001:db-8::éß",
+   "expected": "2001:db-8::éß is a invalid IPv6 address.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2001:db4::éß",
+   "expected": "2001:db4::éß is a invalid IPv6 address.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2001:db8:85a-1:0:0:8a2e:0370:ß334",
+   "expected": "2001:db8:85a-1:0:0:8a2e:0370:ß334 is a invalid IPv6 address.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2001:db8:85a3:0:0:8a-2e:0370:g334",
+   "expected": "2001:db8:85a3:0:0:8a-2e:0370:g334 is a invalid IPv6 address.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2001:ßb8:85a3:0:0:8a2e:0370:ß334",
+   "expected": "2001:ßb8:85a3:0:0:8a2e:0370:ß334 is a invalid IPv6 address.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2001:db8:0a3:0:0:8A2E:0370:7334",
+   "expected": "2001:db8:0a3:0:0:8A2E:0370:7334 is a valid IPv6 address.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2001:éb8::",
+   "expected": "2001:éb8:: is a invalid IPv6 address.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "",
+   "expected": "",
+   "exit": {
+    "code": 1,
+    "crash": "EOFError: EOF when reading a line"
+   },
+   "origin": "error exit"
+  }
+ ]
+}

@@ -642,7 +642,7 @@ async def job_ws(ws: WebSocket, jid: str):
 
 @app.get("/api/benchmark", dependencies=[Depends(require_user)])
 async def benchmark():
-    path = ROOT / "backend" / "benchmark_results.json"
+    path = ROOT / "benchmark" / "summary.json"
     if not path.exists():
         return {"available": False}
     return {"available": True, **json.loads(path.read_text(encoding="utf-8"))}

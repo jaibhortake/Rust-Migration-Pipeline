@@ -1,0 +1,195 @@
+{
+ "name": "py_autokey",
+ "files": {
+  "autokey.py": "\"\"\"\nhttps://en.wikipedia.org/wiki/Autokey_cipher\n\nAn autokey cipher (also known as the autoclave cipher) is a cipher that\nincorporates the message (the plaintext) into the key.\nThe key is generated from the message in some automated fashion,\nsometimes by selecting certain letters from the text or, more commonly,\nby adding a short primer key to the front of the message.\n\"\"\"\n\n\ndef encrypt(plaintext: str, key: str) -> str:\n    \"\"\"\n    Encrypt a given `plaintext` (string) and `key` (string), returning the\n    encrypted ciphertext.\n\n    >>> encrypt(\"hello world\", \"coffee\")\n    'jsqqs avvwo'\n    >>> encrypt(\"coffee is good as python\", \"TheAlgorithms\")\n    'vvjfpk wj ohvp su ddylsv'\n    >>> encrypt(\"coffee is good as python\", 2)\n    Traceback (most recent call last):\n        ...\n    TypeError: key must be a string\n    >>> encrypt(\"\", \"TheAlgorithms\")\n    Traceback (most recent call last):\n        ...\n    ValueError: plaintext is empty\n    >>> encrypt(\"coffee is good as python\", \"\")\n    Traceback (most recent call last):\n        ...\n    ValueError: key is empty\n    >>> encrypt(527.26, \"TheAlgorithms\")\n    Traceback (most recent call last):\n        ...\n    TypeError: plaintext must be a string\n    \"\"\"\n    if not isinstance(plaintext, str):\n        raise TypeError(\"plaintext must be a string\")\n    if not isinstance(key, str):\n        raise TypeError(\"key must be a string\")\n\n    if not plaintext:\n        raise ValueError(\"plaintext is empty\")\n    if not key:\n        raise ValueError(\"key is empty\")\n\n    key += plaintext\n    plaintext = plaintext.lower()\n    key = key.lower()\n    plaintext_iterator = 0\n    key_iterator = 0\n    ciphertext = \"\"\n    while plaintext_iterator < len(plaintext):\n        if (\n            ord(plaintext[plaintext_iterator]) < 97\n            or ord(plaintext[plaintext_iterator]) > 122\n        ):\n            ciphertext += plaintext[plaintext_iterator]\n            plaintext_iterator += 1\n        elif ord(key[key_iterator]) < 97 or ord(key[key_iterator]) > 122:\n            key_iterator += 1\n        else:\n            ciphertext += chr(\n                (\n                    (ord(plaintext[plaintext_iterator]) - 97 + ord(key[key_iterator]))\n                    - 97\n                )\n                % 26\n                + 97\n            )\n            key_iterator += 1\n            plaintext_iterator += 1\n    return ciphertext\n\n\ndef decrypt(ciphertext: str, key: str) -> str:\n    \"\"\"\n    Decrypt a given `ciphertext` (string) and `key` (string), returning the decrypted\n    ciphertext.\n\n    >>> decrypt(\"jsqqs avvwo\", \"coffee\")\n    'hello world'\n    >>> decrypt(\"vvjfpk wj ohvp su ddylsv\", \"TheAlgorithms\")\n    'coffee is good as python'\n    >>> decrypt(\"vvjfpk wj ohvp su ddylsv\", \"\")\n    Traceback (most recent call last):\n        ...\n    ValueError: key is empty\n    >>> decrypt(527.26, \"TheAlgorithms\")\n    Traceback (most recent call last):\n        ...\n    TypeError: ciphertext must be a string\n    >>> decrypt(\"\", \"TheAlgorithms\")\n    Traceback (most recent call last):\n        ...\n    ValueError: ciphertext is empty\n    >>> decrypt(\"vvjfpk wj ohvp su ddylsv\", 2)\n    Traceback (most recent call last):\n        ...\n    TypeError: key must be a string\n    \"\"\"\n    if not isinstance(ciphertext, str):\n        raise TypeError(\"ciphertext must be a string\")\n    if not isinstance(key, str):\n        raise TypeError(\"key must be a string\")\n\n    if not ciphertext:\n        raise ValueError(\"ciphertext is empty\")\n    if not key:\n        raise ValueError(\"key is empty\")\n\n    key = key.lower()\n    ciphertext_iterator = 0\n    key_iterator = 0\n    plaintext = \"\"\n    while ciphertext_iterator < len(ciphertext):\n        if (\n            ord(ciphertext[ciphertext_iterator]) < 97\n            or ord(ciphertext[ciphertext_iterator]) > 122\n        ):\n            plaintext += ciphertext[ciphertext_iterator]\n        else:\n            plaintext += chr(\n                (ord(ciphertext[ciphertext_iterator]) - ord(key[key_iterator])) % 26\n                + 97\n            )\n            key += chr(\n                (ord(ciphertext[ciphertext_iterator]) - ord(key[key_iterator])) % 26\n                + 97\n            )\n            key_iterator += 1\n        ciphertext_iterator += 1\n    return plaintext\n\n\nif __name__ == \"__main__\":\n    import doctest\n\n    doctest.testmod()\n    operation = int(input(\"Type 1 to encrypt or 2 to decrypt:\"))\n    match operation:\n        case 1:\n            plaintext = input(\"Typeplaintext to be encrypted:\\n\")\n            key = input(\"Type the key:\\n\")\n            print(encrypt(plaintext, key))\n        case 2:\n            ciphertext = input(\"Type the ciphertext to be decrypted:\\n\")\n            key = input(\"Type the key:\\n\")\n            print(decrypt(ciphertext, key))\n    decrypt(\"jsqqs avvwo\", \"coffee\")\n"
+ },
+ "line_coverage": 1.0,
+ "cases": [
+  {
+   "stdin": "1\nhello world\ncoffee\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:Typeplaintext to be encrypted:\nType the key:\njsqqs avvwo\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "2\nvvjfpk wj ohvp su ddylsv\nTheAlgorithms\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:Type the ciphertext to be decrypted:\nType the key:\ncoffee is good as python\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1\nhéllo wörld\nMönch\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:Typeplaintext to be encrypted:\nType the key:\ntéynv döcwr\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1\nabc xyz\n123!key\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:Typeplaintext to be encrypted:\nType the key:\nkfa xzb\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "3\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:",
+   "origin": "model"
+  },
+  {
+   "stdin": "1\nCafé weiß\nKlüngel\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:Typeplaintext to be encrypted:\nType the key:\nmlsé citß\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "2\nJSQQS AVVWO\ncoffee\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:Type the ciphertext to be decrypted:\nType the key:\nJSQQS AVVWO\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "-1\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:",
+   "origin": "model"
+  },
+  {
+   "stdin": " 1 \na\nb\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:Typeplaintext to be encrypted:\nType the key:\nb\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1\nAttack at dawn! 123\nLEMON\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:Typeplaintext to be encrypted:\nType the key:\nlxfopk tm dcgn! 123\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "0\nhello world\ncoffee\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "10\nJSQQS AVVWO\ncoffee\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "0\nCafé weiß\nKlüngel\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "100\nhéllo wörld\nMönch\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1\nCafé weiß weiß\nKlüngel\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:Typeplaintext to be encrypted:\nType the key:\nmlsé citß yenß\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1\nAttack at dawn! 0\nLEMON\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:Typeplaintext to be encrypted:\nType the key:\nlxfopk tm dcgn! 0\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1\nßello world\ncoffee\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:Typeplaintext to be encrypted:\nType the key:\nßgzqt asvwo\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "11\nCafé weiß\nKlüngel\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "31\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2\nTheAlgorithms\nvvjfpk wj ohvp su ddylsv\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:Type the ciphertext to be decrypted:\nType the key:\nTmjAcbzhvxyze\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1\nabc xyz\n123!k中y\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:Typeplaintext to be encrypted:\nType the key:\nkzc yaw\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "-3\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1\nAttack at dawn! 1231\nLEMON\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:Typeplaintext to be encrypted:\nType the key:\nlxfopk tm dcgn! 1231\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1\nabc xyz\n123.5!key\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:Typeplaintext to be encrypted:\nType the key:\nkfa xzb\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "-1\nCafé weiß\nKlüngel\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:",
+   "origin": "random variation"
+  },
+  {
+   "stdin": " 0 \na\nb\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2\ncoffee\nJSQQS AVVWO\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:Type the ciphertext to be decrypted:\nType the key:\ntwppmr\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1\nhello world\ncoffee\ncoffee\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:Typeplaintext to be encrypted:\nType the key:\njsqqs avvwo\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1\nabc xyz\n0!key\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:Typeplaintext to be encrypted:\nType the key:\nkfa xzb\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "0\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1\n\nTheAlgorithms\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:Typeplaintext to be encrypted:\nType the key:\n",
+   "exit": {
+    "code": 1,
+    "crash": "ValueError: plaintext is empty"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "1\ncoffee is good as python\n\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:Typeplaintext to be encrypted:\nType the key:\n",
+   "exit": {
+    "code": 1,
+    "crash": "ValueError: key is empty"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "three\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:",
+   "exit": {
+    "code": 1,
+    "crash": "ValueError: invalid literal for int() with base 10: 'three'"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "2\n\ncoffee\n",
+   "expected": "Type 1 to encrypt or 2 to decrypt:Type the ciphertext to be decrypted:\nType the key:\n",
+   "exit": {
+    "code": 1,
+    "crash": "ValueError: ciphertext is empty"
+   },
+   "origin": "error exit"
+  }
+ ]
+}

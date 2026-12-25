@@ -1,0 +1,159 @@
+{
+ "name": "cpp_shortest_common_supersequence",
+ "files": {
+  "shortest_common_supersequence.cpp": "/**\n * @file\n * @brief SCS is a string Z which is the shortest supersequence of strings X and Y (may not be continuous in Z, but order is maintained).\n *\n * @details\n * The idea is to use lookup table method as used in LCS.\n * For example: example 1:-\n * X: 'ABCXYZ', Y: 'ABZ' then Z will be 'ABCXYZ' (y is not continuous but in order)\n * \n * For example: example 2:-\n * X: 'AGGTAB', Y: 'GXTXAYB' then Z will be 'AGGXTXAYB'\n * @author [Ridhish Jain](https://github.com/ridhishjain)\n * @see more on [SCS](https://en.wikipedia.org/wiki/Shortest_common_supersequence_problem)\n * @see related problem [Leetcode](https://leetcode.com/problems/shortest-common-supersequence/)\n*/\n\n// header files\n#include <iostream>\n#include <string>\n#include <vector>\n#include <algorithm>\n#include <cassert>\n\n/**\n * @namespace dynamic_programming\n * @brief Dynamic Programming algorithms\n*/\nnamespace dynamic_programming {\n\n    /**\n    * @namespace shortest_common_supersequence\n    * @brief Shortest Common Super Sequence algorithm\n    */\n    namespace shortest_common_supersequence {\n        \n        /**\n         * Function implementing Shortest Common Super-Sequence algorithm using look-up table method.\n         * @param str1 first string 'X'\n         * @param str2 second string 'Y'\n         * @returns string 'Z', superSequence of X and Y \n        */\n        std::string scs(const std::string &str1, const std::string &str2) {\n\n            // Edge cases\n            // If either str1 or str2 or both are empty\n            if(str1.empty() && str2.empty()) {\n                return \"\";\n            }\n            else if(str1.empty()) {\n                return str2;\n            }\n            else if(str2.empty()) {\n                return str1;\n            }\n\n            // creating lookup table\n            std::vector <std::vector <int>> lookup(str1.length() + 1, std::vector <int> (str2.length() + 1, 0));\n      \n            for(int i=1; i <= str1.length(); i++) {\n                for(int j=1; j <= str2.length(); j++) {\n                    if(str1[i-1] == str2[j-1]) {\n                        lookup[i][j] = lookup[i-1][j-1] + 1;\n                    }\n                    else {\n                        lookup[i][j] = std::max(lookup[i-1][j], lookup[i][j-1]);\n                    }\n                }\n            }\n\n            // making supersequence\n            // i and j are initially pointed towards end of strings\n            // Super-sequence will be constructed backwards\n            int i=str1.length();\n            int j=str2.length();\n            std::string s;\n      \n            while(i>0 && j>0) {\n\n                // If the characters at i and j of both strings are same\n                // We only need to add them once in s\n                if(str1[i-1] == str2[j-1]) {\n                    s.push_back(str1[i-1]);\n                    i--;\n                    j--;\n                }\n                // otherwise we check lookup table for recurrences of characters\n                else {\n                    if(lookup[i-1][j] > lookup[i][j-1]) {\n                        s.push_back(str1[i-1]);\n                        i--;\n                    }\n                    else {\n                        s.push_back(str2[j-1]);\n                        j--;\n                    }\n                }\n            }\n\n            // copying remaining elements\n            // if j becomes 0 before i\n            while(i > 0) {\n                s.push_back(str1[i-1]);\n                i--;\n            }\n\n            // if i becomes 0 before j\n            while(j > 0) {\n                s.push_back(str2[j-1]);\n                j--;\n            }\n\n            // As the super sequence is constructd backwards\n            // reversing the string before returning gives us the correct output  \n            reverse(s.begin(), s.end());\n            return s;\n        }\n    } // namespace shortest_common_supersequence\n} // namespace dynamic_programming\n\n/** \n * Test Function\n * @return void \n*/\nstatic void test() {\n    // custom input vector\n    std::vector <std::vector <std::string>> scsStrings {\n        {\"ABCXYZ\", \"ABZ\"},\n        {\"ABZ\", \"ABCXYZ\"},\n        {\"AGGTAB\", \"GXTXAYB\"},\n        {\"X\", \"Y\"},\n    };\n\n    // calculated output vector by scs function\n    std::vector <std::string> calculatedOutput(4, \"\");\n    int i=0;\n    for(auto & scsString : scsStrings) {\n        \n        calculatedOutput[i] = dynamic_programming::shortest_common_supersequence::scs(\n            scsString[0], scsString[1]\n        );\n        i++;\n    }\n\n    // expected output vector acc to problem statement\n    std::vector <std::string> expectedOutput {\n        \"ABCXYZ\",\n        \"ABCXYZ\",\n        \"AGGXTXAYB\",\n        \"XY\"\n    };\n\n    // Testing implementation via assert function\n    // It will throw error if any of the expected test fails\n    // Else it will give nothing\n    for(int i=0; i < scsStrings.size(); i++) {\n        assert(expectedOutput[i] == calculatedOutput[i]);\n    }\n\n    std::cout << \"All tests passed successfully!\\n\";\n    return;\n}\n\n/** Main function (driver code)*/\nint main() {\n    // test for implementation\n    test();\n\n    // user input\n    std::string s1, s2;\n    std::cin >> s1;\n    std::cin >> s2;\n\n    std::string ans;\n\n    // user output\n    ans = dynamic_programming::shortest_common_supersequence::scs(s1, s2);\n    std::cout << ans;\n    return 0;\n}\n"
+ },
+ "line_coverage": 0.983,
+ "cases": [
+  {
+   "stdin": "ABCXYZ ABZ\n",
+   "expected": "All tests passed successfully!\nABCXYZ",
+   "origin": "model"
+  },
+  {
+   "stdin": "ABZ\nABCXYZ\n",
+   "expected": "All tests passed successfully!\nABCXYZ",
+   "origin": "model"
+  },
+  {
+   "stdin": "AGGTAB GXTXAYB\n",
+   "expected": "All tests passed successfully!\nAGGXTXAYB",
+   "origin": "model"
+  },
+  {
+   "stdin": "X Y\n",
+   "expected": "All tests passed successfully!\nXY",
+   "origin": "model"
+  },
+  {
+   "stdin": "HELLO\n",
+   "expected": "All tests passed successfully!\nHELLO",
+   "origin": "model"
+  },
+  {
+   "stdin": "",
+   "expected": "All tests passed successfully!\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "café caß\n",
+   "expected": "All tests passed successfully!\ncafé\\x9f",
+   "origin": "model"
+  },
+  {
+   "stdin": "AAAAA AAA\n",
+   "expected": "All tests passed successfully!\nAAAAA",
+   "origin": "model"
+  },
+  {
+   "stdin": "abc ABC\n",
+   "expected": "All tests passed successfully!\nabcABC",
+   "origin": "model"
+  },
+  {
+   "stdin": "AGAGAGAGAGAGAGAGAGAG GAGAGAGAGAGAGAGAGAG\n",
+   "expected": "All tests passed successfully!\nAGAGAGAGAGAGAGAGAGAG",
+   "origin": "model"
+  },
+  {
+   "stdin": "ABCXYZ ABZ",
+   "expected": "All tests passed successfully!\nABCXYZ",
+   "origin": "model"
+  },
+  {
+   "stdin": "ABZ\nABCXYZ",
+   "expected": "All tests passed successfully!\nABCXYZ",
+   "origin": "model"
+  },
+  {
+   "stdin": "AGGTAB GXTXAYB",
+   "expected": "All tests passed successfully!\nAGGXTXAYB",
+   "origin": "model"
+  },
+  {
+   "stdin": "X Y",
+   "expected": "All tests passed successfully!\nXY",
+   "origin": "model"
+  },
+  {
+   "stdin": "HELLO\nHELLO",
+   "expected": "All tests passed successfully!\nHELLO",
+   "origin": "model"
+  },
+  {
+   "stdin": "ONLYONE",
+   "expected": "All tests passed successfully!\nONLYONE",
+   "origin": "model"
+  },
+  {
+   "stdin": "café Straße",
+   "expected": "All tests passed successfully!\ncStrafé\\x9fe",
+   "origin": "model"
+  },
+  {
+   "stdin": "ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB BABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB",
+   "expected": "All tests passed successfully!\nBABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB",
+   "origin": "model"
+  },
+  {
+   "stdin": "123 -123",
+   "expected": "All tests passed successfully!\n-123",
+   "origin": "model"
+  },
+  {
+   "stdin": "ABZ\nABCXYZ\nABCXYZ\n",
+   "expected": "All tests passed successfully!\nABCXYZ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "AAAAA 中AA\n",
+   "expected": "All tests passed successfully!\nAAA中AA",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "123 0",
+   "expected": "All tests passed successfully!\n1230",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "Y\n",
+   "expected": "All tests passed successfully!\nY",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "AGGTAB AGGTAB GXTXAYB\n",
+   "expected": "All tests passed successfully!\nAGGTAB",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "café Strßße",
+   "expected": "All tests passed successfully!\ncafStré\\x9fße",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "HELLO\nHE中LO",
+   "expected": "All tests passed successfully!\nHEL中LO",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "ABß\nABCXYZ",
+   "expected": "All tests passed successfully!\nABßCXYZ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "AGGTAB\n",
+   "expected": "All tests passed successfully!\nAGGTAB",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "ßBZ\nABCXYZ\n",
+   "expected": "All tests passed successfully!\nßABCXYZ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "ABZ\nAßCXYZ\n",
+   "expected": "All tests passed successfully!\nABßCXYZ",
+   "origin": "random variation"
+  }
+ ]
+}

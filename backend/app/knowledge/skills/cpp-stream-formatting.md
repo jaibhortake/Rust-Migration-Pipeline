@@ -1,7 +1,7 @@
 ---
 name: cpp-stream-formatting
 lang: cpp
-when: risk:iomanip, risk:printf, lib:iomanip, lib:iostream
+when: risk:cout-float, risk:iomanip, risk:printf, lib:iomanip, lib:iostream
 ---
 
 `cout << double` prints 6 significant digits with trailing zeros removed (`%g`), not `{}`. `std::fixed` with

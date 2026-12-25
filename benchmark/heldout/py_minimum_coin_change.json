@@ -1,0 +1,186 @@
+{
+ "name": "py_minimum_coin_change",
+ "files": {
+  "minimum_coin_change.py": "\"\"\"\nTest cases:\nDo you want to enter your denominations ? (Y/N) :N\nEnter the change you want to make in Indian Currency: 987\nFollowing is minimal  change for 987 :\n500 100 100 100 100 50 20 10 5 2\n\nDo you want to enter your denominations ? (Y/N) :Y\nEnter number of denomination:10\n1\n5\n10\n20\n50\n100\n200\n500\n1000\n2000\nEnter the change you want to make: 18745\nFollowing is minimal  change for 18745 :\n2000 2000 2000 2000 2000 2000 2000 2000 2000 500 200 20 20 5\n\nDo you want to enter your denominations ? (Y/N) :N\nEnter the change you want to make: 0\nThe total value cannot be zero or negative.\nDo you want to enter your denominations ? (Y/N) :N\nEnter the change you want to make: -98\nThe total value cannot be zero or negative.\n\nDo you want to enter your denominations ? (Y/N) :Y\nEnter number of denomination:5\n1\n5\n100\n500\n1000\nEnter the change you want to make: 456\nFollowing is minimal   change for 456 :\n100 100 100 100 5 5 5 5 5 5 5 5 5 5 5 1\n\"\"\"\n\n\ndef find_minimum_change(denominations: list[int], value: str) -> list[int]:\n    \"\"\"\n    Find the minimum change from the given denominations and value\n    >>> find_minimum_change([1, 5, 10, 20, 50, 100, 200, 500, 1000,2000], 18745)\n    [2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 500, 200, 20, 20, 5]\n    >>> find_minimum_change([1, 2, 5, 10, 20, 50, 100, 500, 2000], 987)\n    [500, 100, 100, 100, 100, 50, 20, 10, 5, 2]\n    >>> find_minimum_change([1, 2, 5, 10, 20, 50, 100, 500, 2000], 0)\n    []\n    >>> find_minimum_change([1, 2, 5, 10, 20, 50, 100, 500, 2000], -98)\n    []\n    >>> find_minimum_change([1, 5, 100, 500, 1000], 456)\n    [100, 100, 100, 100, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 1]\n    \"\"\"\n    total_value = int(value)\n\n    # Initialize Result\n    answer = []\n\n    # Traverse through all denomination\n    for denomination in reversed(denominations):\n        # Find denominations\n        while int(total_value) >= int(denomination):\n            total_value -= int(denomination)\n            answer.append(denomination)  # Append the \"answers\" array\n\n    return answer\n\n\n# Driver Code\nif __name__ == \"__main__\":\n    denominations = []\n    value = \"0\"\n\n    if (\n        input(\"Do you want to enter your denominations ? (yY/n): \").strip().lower()\n        == \"y\"\n    ):\n        n = int(input(\"Enter the number of denominations you want to add: \").strip())\n\n        for i in range(n):\n            denominations.append(int(input(f\"Denomination {i}: \").strip()))\n        value = input(\"Enter the change you want to make in Indian Currency: \").strip()\n    else:\n        # All denominations of Indian Currency if user does not enter\n        denominations = [1, 2, 5, 10, 20, 50, 100, 500, 2000]\n        value = input(\"Enter the change you want to make: \").strip()\n\n    if int(value) == 0 or int(value) < 0:\n        print(\"The total value cannot be zero or negative.\")\n\n    else:\n        print(f\"Following is minimal change for {value}: \")\n        answer = find_minimum_change(denominations, value)\n        # Print result\n        for i in range(len(answer)):\n            print(answer[i], end=\" \")\n"
+ },
+ "line_coverage": 1.0,
+ "cases": [
+  {
+   "stdin": "N\n987\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the change you want to make: Following is minimal change for 987: \n500 100 100 100 100 50 20 10 5 2 ",
+   "origin": "model"
+  },
+  {
+   "stdin": "n\n0\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the change you want to make: The total value cannot be zero or negative.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "N\n-98\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the change you want to make: The total value cannot be zero or negative.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "y\n5\n1\n5\n100\n500\n1000\n456\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the number of denominations you want to add: Denomination 0: Denomination 1: Denomination 2: Denomination 3: Denomination 4: Enter the change you want to make in Indian Currency: Following is minimal change for 456: \n100 100 100 100 5 5 5 5 5 5 5 5 5 5 5 1 ",
+   "origin": "model"
+  },
+  {
+   "stdin": "Y\n1\n1\n1\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the number of denominations you want to add: Denomination 0: Enter the change you want to make in Indian Currency: Following is minimal change for 1: \n1 ",
+   "origin": "model"
+  },
+  {
+   "stdin": "y\n3\n1\n3\n4\n6\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the number of denominations you want to add: Denomination 0: Denomination 1: Denomination 2: Enter the change you want to make in Indian Currency: Following is minimal change for 6: \n4 1 1 ",
+   "origin": "model"
+  },
+  {
+   "stdin": "é\n123\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the change you want to make: Following is minimal change for 123: \n100 20 2 1 ",
+   "origin": "model"
+  },
+  {
+   "stdin": "n\n987\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the change you want to make: Following is minimal change for 987: \n500 100 100 100 100 50 20 10 5 2 ",
+   "origin": "model"
+  },
+  {
+   "stdin": "Y\n10\n1\n5\n10\n20\n50\n100\n200\n500\n1000\n2000\n18745\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the number of denominations you want to add: Denomination 0: Denomination 1: Denomination 2: Denomination 3: Denomination 4: Denomination 5: Denomination 6: Denomination 7: Denomination 8: Denomination 9: Enter the change you want to make in Indian Currency: Following is minimal change for 18745: \n2000 2000 2000 2000 2000 2000 2000 2000 2000 500 200 20 20 5 ",
+   "origin": "model"
+  },
+  {
+   "stdin": "n\n-98\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the change you want to make: The total value cannot be zero or negative.\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "y\n1\n7\n28\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the number of denominations you want to add: Denomination 0: Enter the change you want to make in Indian Currency: Following is minimal change for 28: \n7 7 7 7 ",
+   "origin": "model"
+  },
+  {
+   "stdin": "n\n9999\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the change you want to make: Following is minimal change for 9999: \n2000 2000 2000 2000 500 500 500 100 100 100 100 50 20 20 5 2 2 ",
+   "origin": "model"
+  },
+  {
+   "stdin": "y\n4\n1\n1\n5\n10\n17\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the number of denominations you want to add: Denomination 0: Denomination 1: Denomination 2: Denomination 3: Enter the change you want to make in Indian Currency: Following is minimal change for 17: \n10 5 1 1 ",
+   "origin": "model"
+  },
+  {
+   "stdin": "y\n0\n100\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the number of denominations you want to add: Enter the change you want to make in Indian Currency: Following is minimal change for 100: \n",
+   "origin": "model"
+  },
+  {
+   "stdin": "N\n0\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the change you want to make: The total value cannot be zero or negative.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "é\n10\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the change you want to make: Following is minimal change for 10: \n10 ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "Y\n1\n1\n1\n1\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the number of denominations you want to add: Denomination 0: Enter the change you want to make in Indian Currency: Following is minimal change for 1: \n1 ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "N\n-98\n-98\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the change you want to make: The total value cannot be zero or negative.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "y\n4\n1\n1\n5\n100\n17\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the number of denominations you want to add: Denomination 0: Denomination 1: Denomination 2: Denomination 3: Enter the change you want to make in Indian Currency: Following is minimal change for 17: \n5 5 5 1 1 ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "ß\n987\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the change you want to make: Following is minimal change for 987: \n500 100 100 100 100 50 20 10 5 2 ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "n\n1\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the change you want to make: Following is minimal change for 1: \n1 ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "y\n1\n15\n28\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the number of denominations you want to add: Denomination 0: Enter the change you want to make in Indian Currency: Following is minimal change for 28: \n15 ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "é\n1231\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the change you want to make: Following is minimal change for 1231: \n500 500 100 100 20 10 1 ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "n\n100\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the change you want to make: Following is minimal change for 100: \n100 ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "n\n493\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the change you want to make: Following is minimal change for 493: \n100 100 100 100 50 20 20 2 1 ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "n\n-979\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the change you want to make: The total value cannot be zero or negative.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "Y\n10\n1\n5\n10\n20\n50\n100\n200\n500\n1000\n2000\n9372\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the number of denominations you want to add: Denomination 0: Denomination 1: Denomination 2: Denomination 3: Denomination 4: Denomination 5: Denomination 6: Denomination 7: Denomination 8: Denomination 9: Enter the change you want to make in Indian Currency: Following is minimal change for 9372: \n2000 2000 2000 2000 1000 200 100 50 20 1 1 ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "y\n0\n7\n28\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the number of denominations you want to add: Enter the change you want to make in Indian Currency: Following is minimal change for 7: \n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "n\n-1\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the change you want to make: The total value cannot be zero or negative.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "é\n-123\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the change you want to make: The total value cannot be zero or negative.\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "Y\n10\n1\n5\n10\n20\n50\n100\n200\n500\n1000\n18745\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the number of denominations you want to add: Denomination 0: Denomination 1: Denomination 2: Denomination 3: Denomination 4: Denomination 5: Denomination 6: Denomination 7: Denomination 8: Denomination 9: Enter the change you want to make in Indian Currency: ",
+   "exit": {
+    "code": 1,
+    "crash": "EOFError: EOF when reading a line"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "Y\nfive\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the number of denominations you want to add: ",
+   "exit": {
+    "code": 1,
+    "crash": "ValueError: invalid literal for int() with base 10: 'five'"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "n\n12é\n",
+   "expected": "Do you want to enter your denominations ? (yY/n): Enter the change you want to make: ",
+   "exit": {
+    "code": 1,
+    "crash": "ValueError: invalid literal for int() with base 10: '12é'"
+   },
+   "origin": "error exit"
+  }
+ ]
+}

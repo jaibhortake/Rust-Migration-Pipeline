@@ -121,9 +121,11 @@ def _fn_name(body: str) -> str:
     return m.group(1) if m else ""
 
 
-def replace_marked(skeleton: str, replacement: str) -> tuple[str, list[str], list[str]]:
+def replace_marked(skeleton: str, replacement: str, only: list[str] | None = None) -> tuple[str, list[str], list[str]]:
     """Replace every marked fn in `skeleton` that also appears in `replacement`; returns (new text, replaced, unknown).
     Overloads share a marker name, so they are matched by their Rust fn name first and then by position.
+    With `only`, other functions of the skeleton stay as they are: a model asked for one function sometimes returns all of
+    them, and those it wrote without having seen their source.
     Unknown markers (helpers the model added) are appended after the last fn of the same owner, else at the end."""
     replaced: list[str] = []
     unknown: list[str] = []
@@ -133,6 +135,9 @@ def replace_marked(skeleton: str, replacement: str) -> tuple[str, list[str], lis
     edits: list[tuple[int, int, str]] = []
     extra: list[tuple[str, str]] = []
     pending = [(name, replacement[s:e]) for name, s, e in _marked(replacement)]
+    if only is not None:
+        foreign = {name for name, _, _ in slots} - set(only)
+        pending = [(name, body) for name, body in pending if name not in foreign]
     for exact in (True, False):
         rest = []
         for name, body in pending:

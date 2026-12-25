@@ -1,106 +1,54 @@
 # Rust Migrator
 
-An **analysis-first** pipeline that migrates C++ and Python codebases (single files or multi-file projects) to Rust,
-and backs every result with **measured evidence** instead of "the LLM said so".
+Turns C++ and Python programs into Rust, **and then checks whether the Rust really does the same thing**.
 
-Any LLM can turn a file of C++ into something that looks like Rust. Real migrations fail on other problems:
-- inconsistent decisions across files;
-- semantic traps such as Python's `//` floor division, dict insertion order, unbounded ints, or inheritance hierarchies;
-- not knowing whether the result *behaves* the same.
+An AI model can turn a file into something that looks like Rust in half a minute. The hard question is whether it behaves like the original.
+This tool answers it by running both programs on the same inputs and comparing what they print, which files they write and how they end.
+You get the Rust project, a test suite recorded from your original, and a report that says what was checked and what was not.
 
-This project is built around those problems.
+**In one picture**
 
-## What it does
+```
+ your C++ / Python
+        │
+   1 Assess      read the code with a parser: structure, dependencies, known traps          no AI
+   2 Understand  describe each part and what it should become in Rust                       AI, checked against 1
+   3 Map         decide classes, types and libraries; you can change every decision         no AI
+   4 Plan        work packages in the right order                                           no AI
+   5 Migrate     run the ORIGINAL to record tests, then translate, then compile             AI + compiler
+   6 Verify      run the RUST on the same tests; shrink failures; repair; plant bugs        AI + measurement
+   7 Review      report, side-by-side code, download, sign-off by a person                  no AI
+        │
+ Rust crate + recorded tests + report
+```
 
-| Stage | What happens | LLM? |
-|---|---|---|
-| **1. Assess** | tree-sitter symbol tables, module dependency graph (leaves first, cycles grouped), complexity, ~35 semantic hazards with a Rust strategy for each, effort estimate, readiness verdict. What cannot be migrated is listed, not skipped. | no (instant, free) |
-| **2. Understand** | The project as a **typed graph**: classes, functions, fields, libraries, data files, streams, and who calls, uses, reads and writes what. Then **enrichment**: for each unit, what it does today, what it becomes in Rust, the target control flow, tasks and open design decisions. Every claim is checked against the graph; unsupported relationships are removed. You can correct any entry, and your edits are never overwritten. | yes |
-| **3. Map** | The migration contract: class map (struct / trait / enum / composition / error), library map (std, allowed crate, manual, unsupported) and type map, on top of an **ontology** that says what each kind of source element becomes. All editable; every module gets the same contract. | no |
-| **4. Plan** | Epics, stories and tasks in dependency order, with acceptance criteria, impact and hazards; Markdown and CSV export. After a migration it shows what is done and which follow-ups remain. | no |
-| **5. Migrate** | Reference tests are recorded from the *real original* (LLM seeds, mutation fuzzing, prompts aimed at lines not reached yet; coverage by gcov / coverage.py). Modules are translated leaves first, guided by the contract, the enrichment and the **skill files** that match the module's hazards. Each group must pass `cargo check`. Functions the translation left out are asked for again. | yes |
-| **6. Verify** | The crate runs on every recorded input; failing inputs are **shrunk** before the repair prompt; the best crate so far is kept. Then clippy and rustfmt (kept only if every test still passes), direct calls to single functions, migration bridges, and a **structural mapping review**: does every class and function have a counterpart? | yes (repairs) |
-| **7. Review** | Status, confidence, coverage, minimised failures, side-by-side code, and a **sign-off** by a person. The download has the crate, the report, the recorded tests as a `cargo test` suite, and the graph, enrichment and plan as living documentation. | no |
+## How it differs from other ways to get Rust
 
-The six phases of the migration methodology this follows, and where each lives in the code, are listed in [PLAN.md](PLAN.md).
+| | Asking an AI chat | Rule-based transpiler (c2rust, py2many) | This tool |
+|---|---|---|---|
+| Input | anything | C only (c2rust), Python (py2many) | C++ and Python, single files, projects, libraries |
+| Who says it is correct? | the AI, or you | the rules are assumed to be right | the original program, run side by side |
+| Result | readable, unchecked | often unsafe or not idiomatic | readable, compiled, tested |
+| Known traps (`//` on negatives, `cin >>`, float printing) | hit or miss | per rule | found by analysis, handed to the translator and aimed at by the tests |
+| Wrong error exits | not noticed | not noticed | compared: exit status and message |
+| How good are the tests? | no tests | no tests | measured, by planting bugs in the Rust |
+| Tells you what is unverified | no | no | yes: lines never run, inputs dropped, confidence |
 
-### Your own rules: ontology and skills
-`backend/app/knowledge/ontology.toml` says what each source concept becomes; `backend/app/knowledge/skills/*.md` are short, reusable
-patterns with tested Rust (floor division, Python float output, `cout` formatting, linked structures, errors as values, ...). A skill's
-header says when it applies (`risk:floor-div`, `lib:collections`, `strategy:trait`, `channel:files`). Set `KNOWLEDGE_DIR` to a folder
-with your own `ontology.toml` and `skills/` to add to or replace them without touching the code.
+The ideas behind it, in short:
 
-### What makes it different from "ask an LLM to convert it"
-- **Per-function translation.** A compilable skeleton of the whole module is written first (types, signatures, `todo!()` bodies);
-  then one function or class at a time is filled in, with `cargo check` after each and a repair scoped to that item. Large files no
-  longer hit the model's output limit, and every repair is small.
-- **Compiler first, model second.** rustc's own machine-applicable suggestions and known import fixes are applied before any LLM repair.
-- **Undefined behaviour in the original is detected.** C++ originals are also built with AddressSanitizer and UBSan; test inputs on which
-  the original itself misbehaves are set aside and reported, so a mismatch is never blamed on the translation when the reference is garbage.
-- **Analysis feeds testing.** Every hazard the static analysis finds (floor division, overflow, ordering, `round`, ...) steers both the test
-  prompts and the mutation fuzzer toward the inputs that expose it (negative operands, 2^63 values, repeated keys, halfway floats).
-- **Incremental migration bridges.** For the modules other code depends on, a bridge is generated and tested: a PyO3 extension module for
-  Python, or a C ABI + generated header implementation for C++. The original program keeps running with just that module replaced by Rust,
-  so a team can migrate module by module in production. The bridges ship in the zip under `bridges/`.
-- **Multi-provider LLM chain.** Claude, Azure OpenAI, Groq and a local Ollama model, tried in order. Missing keys are skipped.
-  Test-input generation prefers the local model. A per-job call limit stops a runaway migration.
+- **The original is the judge.** Expected results are never written by the AI. They are recorded by running your program.
+- **Facts first, model second.** Structure, types and dependencies come from a parser. Claims by the model that contradict them are removed.
+- **Traps steer the tests.** Around 40 known differences between the languages are searched for. Each one found adds instructions for the
+  translator and, for many of them, inputs that would expose a mistake (negative numbers, `é`, equal values, values above a million, `3.5` for an integer).
+- **Failures are shrunk** to the smallest failing input before the model is asked to repair, and the best version so far is always kept.
+- **The tests are tested.** Small bugs are planted in the finished Rust, for example `chars().count()` becomes `len()`. If no test notices one,
+  tests are written for it, and the report shows how many were caught. A low catch rate lowers the confidence.
+- **Error exits count.** If your program ends with status 2 and "bad input", so must the Rust. Where the original crashes with an
+  unhandled error, the Rust has to fail too; its message may differ (and after a C++ abort the output is not compared either).
 
-### Also built in
-- **Programs that read no input** are detected: test generation is skipped, the single deterministic run is compared once, and the UI says so.
-- **Command-line arguments and files**: a test case can have arguments and input files; the files a program writes are compared like its output.
-- **Libraries without a `main`**: a small driver that calls the public functions is generated in the original language, migrated with the library
-  and used for verification. You get `src/lib.rs`.
-- **Qwen for cheap steps**: seed test-input generation goes to a local Ollama model when available (about 15 tokens/s on a 4 GB laptop GPU), and falls back to the other providers if it is missing or slow. Set `CHEAP_LLM=groq` to turn it off.
-- **Truncated model replies are continued** automatically (large modules exceed the output limit).
-- **Parallel translation**: independent modules translate at the same time; each dependency wave must compile before the next.
-- **Stop and resume**: a stopped, failed or interrupted migration keeps a checkpoint (recorded tests, driver, analysis, compiled modules).
-- **requirements.txt / CMakeLists.txt** are read: declared Python packages are mapped (and unsupported ones flagged) up front; CMake selects the executable target, sources, include dirs and C++ standard.
-- **Old-toolchain tolerance**: C++ that relies on headers newer standard libraries include implicitly (for example `<utility>`) is retried with common headers force-included.
-- **Report extras**: plain-language explanation of every outcome, a check of which class/library decisions the translator actually followed, and a report-only download (`/api/jobs/<id>/report`).
+## Does it work? The benchmark
 
-### What "equivalent" means (and does not mean)
-The status is **"behaviourally equivalent on N tests"**: the Rust program produced the same standard output (and the same files) as the
-original for every recorded input, and no function body is left as `todo!()`. This is **test-based behavioural verification, not a proof of
-equivalence**. Behaviour on untested inputs, and on lines the tests never executed, is unverified. That is why every report shows the
-original's line and branch coverage and lists the never-executed lines for manual review. Confidence:
-- *high*: all tests pass, ≥ 90% line coverage with ≥ 8 inputs, nothing missing in the structural review, direct function calls agree
-- *medium*: ≥ 70% line coverage, or one of the last two does not hold
-- *low*: less coverage than that
-
-**Error exits are not compared.** Inputs on which the original stops with an error are counted in the report, but the Rust program's error
-messages and exit codes are not checked.
-
-Floats are compared with a 1e-9 relative tolerance and trailing whitespace is ignored; both kinds of match are counted separately.
-
-### Security: the sandbox
-Uploaded code and generated Rust are compiled and run **only inside Docker containers** built from `sandbox/Dockerfile`:
-- `--network none`, read-only root filesystem, no directory shared with the host: files go in and out as tar streams parsed in memory
-- memory, CPU and pids limits
-- `--cap-drop ALL`, `no-new-privileges`
-- non-root user, tmpfs scratch space
-- a per-command `timeout` plus a host-side kill, and an output limit
-- one container per job, removed afterwards; leftovers of this installation are removed when the server starts
-
-Crates allowed in generated code (`num-bigint`, `regex`, `serde_json`, `itertools`, …) are fetched when the image is built, and jobs build with `--offline`.
-Docker is the only execution environment: there is deliberately no mode that runs uploaded code on the host.
-
-Being on localhost does not protect a tool by itself: any web page you visit can send requests to it. So the server
-- answers only to known host names (`ALLOWED_HOSTS`), which stops DNS rebinding
-- refuses state-changing requests and WebSockets that come from another site
-- limits request size, sends a strict Content-Security-Policy, and loads nothing from a CDN
-
-Other hardening:
-- signed session cookies that expire (`httponly`, `samesite=strict`, optional `secure`)
-- rate-limited login with constant-time password comparison
-- optional login (set ADMIN_PASSWORD); the server refuses to start with a password but a weak secret
-- upload size and file-count limits, zip-slip and zip-bomb checks
-- allowlists for crates and for the file paths a model reply may write
-- no shell interpolation anywhere
-
-The tool is built for **one person on one computer**. To share it, set a password, put it behind HTTPS and add the host name to
-`ALLOWED_HOSTS`. There are no separate user accounts.
-
-**What leaves your computer:** your source code is sent to the model provider you configure. Use only a local Ollama model if it must not.
+@@RESULTS@@
 
 ## Quick start
 
@@ -121,35 +69,85 @@ powershell -File scripts\setup.ps1
 powershell -File scripts\start.ps1
 ```
 
-Development with hot reload: run `uvicorn app.main:app --port 8280` in `backend/`, then `npm run dev` in `frontend/`
+Development with hot reload: run `uv run uvicorn app.main:app --port 8280` in `backend/`, then `npm run dev` in `frontend/`
 (http://localhost:5280, which proxies `/api` to the backend).
 
-If your antivirus or proxy re-signs TLS (for example Norton Web Shield), export its root CA to `sandbox/certs/extra-ca.crt`
+If your antivirus or proxy inspects encrypted connections with its own certificate (for example Norton Web Shield), export its root CA to `sandbox/certs/extra-ca.crt`
 before building the image.
 
 `scripts/cleanup.sh` (Windows: `scripts\cleanup-tools.ps1`) removes the virtualenv, node_modules, builds, job data and the sandbox image.
 
-## Tests and benchmark
 
-```powershell
+### Use it
+1. **New**: paste code, upload files or a zip, or take one of the examples.
+2. **Assess, Understand, Map, Plan**: look through what was found and correct decisions if you like. All of it is optional.
+3. **Migrate**: follow it live. Expect minutes, not seconds, depending on the model.
+4. **Review**: read the verdict and the unverified parts, compare the code, download the zip.
+
+## What the verdict means
+
+**"Behaviourally equivalent on N tests"** means: same output, same files and same way of ending on every recorded input. It is evidence from tests,
+**not a proof**. Read it together with the confidence:
+
+- *high*: all tests pass, at least 90% of the original's lines were run, at least 8 tests end normally, no part is missing, at least 70% of the planted bugs were
+  caught (counted from 5 planted bugs on) and direct calls to single functions agree
+- *medium*: at least 70% of the lines, or one of the other points does not hold
+- *low*: less than that, or fewer than 40% of the planted bugs were caught
+
+The benchmark shows how often this verdict was wrong, so have a person review the result before you rely on it.
+Floating-point output may differ by a relative 1e-9 and trailing white space is ignored; both are counted separately in the report.
+
+## More features
+
+- **Command-line arguments and files** are part of the tests. **Libraries** without a main program get a small driver that calls them.
+- **Multi-file projects**: modules are translated in dependency order, independent ones at the same time.
+- **Large files** (400 lines and more) are translated function by function, with a compile check after each.
+- **Migration bridges**: a Rust module can replace its original inside the old program (for up to two modules per run; through PyO3, a library for calling Rust from Python, or C functions for C++), so a team can move step by step.
+- **Undefined behaviour** in the C++ original (invalid memory use, overflow) is detected with compiler checks, and such inputs are not used as tests.
+- **Stop and resume**, a limit on model calls per job, and a cache of model replies.
+- **Several model providers**: Claude, Azure OpenAI, Groq, local Ollama; tried in the order you set.
+- **Your own rules**: `KNOWLEDGE_DIR` can hold your own `ontology.toml` (what becomes what) and `skills/*.md` (short patterns with tested Rust).
+
+## Security
+Uploaded code and generated Rust are compiled and run **only inside Docker containers** built from `sandbox/Dockerfile`:
+- `--network none`, read-only root filesystem, no directory shared with the host: files go in and out as tar streams parsed in memory
+- memory, CPU and pids limits
+- `--cap-drop ALL`, `no-new-privileges`
+- non-root user, tmpfs scratch space
+- a per-command `timeout` plus a host-side kill, and an output limit
+- one container per job, removed afterwards; leftovers of this installation are removed when the server starts
+
+Crates allowed in generated code (`num-bigint`, `regex`, `serde_json`, `itertools`, …) are fetched when the image is built, and jobs build with `--offline`.
+Docker is the only execution environment: there is deliberately no mode that runs uploaded code on the host.
+
+Being on localhost does not protect a tool by itself: any web page you visit can send requests to it. So the server
+- answers only to known host names (`ALLOWED_HOSTS`), which stops web pages that pretend to be on your computer (DNS rebinding)
+- refuses state-changing requests and WebSockets that come from another site
+- limits request size, sends a strict Content-Security-Policy, and loads nothing from a CDN
+
+Other hardening:
+- signed session cookies that expire (`httponly`, `samesite=strict`, optional `secure`)
+- rate-limited login with constant-time password comparison
+- optional login (set ADMIN_PASSWORD); the server refuses to start with a password but a weak secret
+- upload size and file-count limits, zip-slip and zip-bomb checks
+- allowlists for crates and for the file paths a model reply may write
+- no shell interpolation anywhere
+
+The tool is built for **one person on one computer**. To share it, set a password, put it behind HTTPS and add the host name to
+`ALLOWED_HOSTS`. There are no separate user accounts.
+
+**What leaves your computer:** your source code is sent to the model provider you configure. Use only a local Ollama model if it must not.
+
+## Tests
+
+```bash
 cd backend
-uv run pytest -q                 # unit + API tests; Docker integration tests run when the sandbox image exists
+uv run pytest -q          # the tests that need Docker run when the sandbox image exists
 uv run ruff check app tests scripts
-uv run python -m scripts.benchmark   # full pipeline vs one-shot LLM baseline on samples/ (calls the LLM)
 ```
 
-The integration tests drive the real sandbox with a scripted fake LLM: a deliberately wrong translation must be
-caught, minimised and repaired. The Rust in the skill files is compiled and compared with real Python and C++ output. CI (`.github/workflows/ci.yml`) runs lint, all tests and the frontend build.
-
-The benchmark covers 30 programs (single files and multi-file projects, including a C++20 stress test). It scores the full
-pipeline and a one-shot "just ask the LLM" baseline on **the same recorded inputs**, and can switch one feature off at a time:
-
-```powershell
-uv run python -m scripts.benchmark --configs full,baseline,no-contract,no-targeting,no-minimize,no-repair,no-unit
-```
-
-Results (pass rate, coverage, quality, LLM calls, per-feature contribution) appear on the Benchmark page. A full run with all
-configurations is hours of LLM time on a free Groq tier; start with `--limit 5`.
+The integration tests use the real sandbox and a scripted model that makes deliberate mistakes; the pipeline has to notice and repair them.
+The Rust patterns in the skill files are compiled and compared with real Python and C++.
 
 ## Layout
 
@@ -164,14 +162,20 @@ backend/app/
   sandbox.py  Docker execution     security.py  sessions, origin checks     db.py  SQLite
 frontend/src/ pages: New → Assess → Understand → Map → Plan → Migrate (live) → Review; Benchmark
 sandbox/      Dockerfile for the execution sandbox (+ prefetched crates)
+benchmark/    30 open-source programs, held-out tests, results
+docs/         INTERVIEW.md: the project explained in questions and answers
 samples/      single-file programs and multi-file projects
 ```
 
 ## Limits
-- Programs must be deterministic, and are observed through stdout and the files they write. Network, GUI, database, time and randomness are
-  flagged as unsupported.
+- Programs must be deterministic, and are observed through their output, the files they write, their exit status and error message. Network, GUI, databases,
+  time and randomness are not supported: randomness and common network libraries are flagged, others are listed as needing a decision by you.
 - Plain C, and other languages, are not supported; such files are listed in the assessment. One language per project.
 - The Rust output is one crate: one module per Python file, or per C++ header/source pair.
 - A module larger than 160,000 characters is refused, because it would not fit a prompt whole. Split it first.
 - Templates, macros, and pointer-heavy data structures get a strategy, but expect review.
+- Tests are generated by a model plus random variation. Behaviour that no test reaches is not checked.
 - The effort estimate is a heuristic (about 30 LOC per hour, scaled by risk), not a measured figure.
+
+More: [docs/INTERVIEW.md](docs/INTERVIEW.md) explains the project in questions and answers, [PLAN.md](PLAN.md) has the design decisions,
+[benchmark/README.md](benchmark/README.md) the measuring method.

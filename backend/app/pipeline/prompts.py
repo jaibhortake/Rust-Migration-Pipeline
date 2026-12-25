@@ -5,7 +5,8 @@ GENERAL_RULES = (
 - Behaviour must match the original exactly, including every byte of output formatting.
 - Safe, idiomatic Rust: no `unsafe`, no global mutable state, &str/&[T] for borrowed parameters, Option/Result instead
   of null/exceptions, iterators where they keep the code clear.
-- Read all input from stdin and write all output to stdout, like the original.
+- Read all input from stdin and write all output to stdout, like the original. Prompts and menus are output too: print each one
+  exactly where the original does, with the same spaces and line breaks (and none that it does not print).
 - Error exits are compared too. Where the original stops with a status (sys.exit, exit, a non-zero return from main), use
   std::process::exit with the same status and write the same message to stderr with eprintln!. Input on which the original
   dies of an unhandled error (a Python exception, an uncaught C++ throw) must make the Rust fail as well: let it panic, and
@@ -96,8 +97,9 @@ expected stdout (from running the original):
 {expected}
 actual stdout of the Rust program:
 {actual}
+{difference}
 {hints}
-Find the behavioural difference and fix it. Reply with every file you change, each in its own ```rust block whose
+Find the behavioural difference and fix it. Compare the whole program with the original once more: other inputs may fail for other reasons. Reply with every file you change, each in its own ```rust block whose
 FIRST line is `// file: src/<name>.rs`, complete (not a diff)."""
 
 REFINE_CLIPPY = """All tests pass. Now remove these clippy warnings WITHOUT changing behaviour (the tests will be re-run
@@ -107,7 +109,12 @@ FIRST line is `// file: src/<name>.rs`, complete.
 Warnings:
 {warnings}"""
 
-BASELINE_SYSTEM = "Translate this program to Rust. Reply with the complete src/main.rs in one ```rust fenced block. Use only the standard library."
+BASELINE_SYSTEM = (
+    "Translate this program to Rust. The Rust program must behave exactly like the original for every input: the same standard "
+    "output, byte for byte, the same exit status, and the same message on stderr when the program itself reports an error. Where "
+    "the original stops with an unhandled error, the Rust must also end with a non-zero status. Reply with the complete src/main.rs "
+    "in one ```rust fenced block. You may use the standard library and these crates: {crates}."
+)
 
 
 # ---------------------------------------------------------------- function-level verification
@@ -281,7 +288,7 @@ Output:
 
 CASE_FORMAT = """
 
-{args}{files}Each array element may be an object instead of a string:
+{args}{files}This program does not get everything from stdin, so write the array elements as JSON objects, not as strings:
 {{"stdin": "<text>", "args": ["<argument>", "..."], "files": {{"<relative name>": "<content before the run>"}}}}
 Leave out the keys that are not needed. `args` does not include the program name."""
 

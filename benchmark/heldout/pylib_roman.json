@@ -1,0 +1,245 @@
+{
+ "name": "pylib_roman",
+ "files": {
+  "roman.py": "##############################################################################\n#\n# Copyright (c) 2001 Mark Pilgrim and Contributors.\n# All Rights Reserved.\n#\n# This software is subject to the provisions of the Zope Public License,\n# Version 2.1 (ZPL).  A copy of the ZPL should accompany this distribution.\n# THIS SOFTWARE IS PROVIDED \"AS IS\" AND ANY AND ALL EXPRESS OR IMPLIED\n# WARRANTIES ARE DISCLAIMED, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED\n# WARRANTIES OF TITLE, MERCHANTABILITY, AGAINST INFRINGEMENT, AND FITNESS\n# FOR A PARTICULAR PURPOSE.\n#\n##############################################################################\n\"\"\"Convert to and from Roman numerals\"\"\"\n\n__author__ = \"Mark Pilgrim (f8dy@diveintopython.org)\"\n__copyright__ = \"\"\"Copyright (c) 2001 Mark Pilgrim\n\nThis program is part of \"Dive Into Python\", a free Python tutorial for\nexperienced programmers.  Visit http://diveintopython.org/ for the\nlatest version.\n\"\"\"\n\nimport argparse\nimport re\nimport sys\n\n\n# Define exceptions\nclass RomanError(Exception):\n    pass\n\n\nclass OutOfRangeError(RomanError):\n    pass\n\n\nclass NotIntegerError(RomanError):\n    pass\n\n\nclass InvalidRomanNumeralError(RomanError):\n    pass\n\n\n# Define digit mapping\nromanNumeralMap = (('M', 1000),\n                   ('CM', 900),\n                   ('D', 500),\n                   ('CD', 400),\n                   ('C', 100),\n                   ('XC', 90),\n                   ('L', 50),\n                   ('XL', 40),\n                   ('X', 10),\n                   ('IX', 9),\n                   ('V', 5),\n                   ('IV', 4),\n                   ('I', 1))\n\n\ndef toRoman(n: int) -> str:\n    \"\"\"convert integer to Roman numeral\"\"\"\n    if not isinstance(n, int):\n        raise NotIntegerError(\"decimals cannot be converted\")\n    if not (-1 < n < 5000):\n        raise OutOfRangeError(\"number out of range (must be 0..4999)\")\n\n    # special case\n    if n == 0:\n        return 'N'\n\n    result = \"\"\n    for numeral, integer in romanNumeralMap:\n        while n >= integer:\n            result += numeral\n            n -= integer\n    return result\n\n\n# Define pattern to detect valid Roman numerals\nromanNumeralPattern = re.compile(\"\"\"\n    ^                   # beginning of string\n    M{0,4}              # thousands - 0 to 4 M's\n    (CM|CD|D?C{0,3})    # hundreds - 900 (CM), 400 (CD), 0-300 (0 to 3 C's),\n                        #            or 500-800 (D, followed by 0 to 3 C's)\n    (XC|XL|L?X{0,3})    # tens - 90 (XC), 40 (XL), 0-30 (0 to 3 X's),\n                        #        or 50-80 (L, followed by 0 to 3 X's)\n    (IX|IV|V?I{0,3})    # ones - 9 (IX), 4 (IV), 0-3 (0 to 3 I's),\n                        #        or 5-8 (V, followed by 0 to 3 I's)\n    $                   # end of string\n    \"\"\", re.VERBOSE)\n\n\ndef fromRoman(s: str, special_case: bool = True) -> int:\n    \"\"\"\n    Convert Roman numeral to integer.\n\n    Parameters:\n        s (str): The Roman numeral string to convert.\n            Leading and trailing whitespace is ignored.\n        special_case (bool, optional): If True (default),\n            interprets 'N' as 0 for the special case of zero.\n\n    Returns:\n        int: The integer value of the Roman numeral.\n\n    Raises:\n        InvalidRomanNumeralError: If the input is not a valid Roman numeral.\n    \"\"\"\n\n    s = s.strip()\n\n    if not s:\n        raise InvalidRomanNumeralError('Input cannot be blank')\n\n    s = s.upper()  # Handle lowercase inputs\n\n    # special case\n    if s == 'N' and special_case:\n        return 0\n\n    if not romanNumeralPattern.search(s):\n        raise InvalidRomanNumeralError('Invalid Roman numeral: %s' % s)\n\n    result = 0\n    index = 0\n    for numeral, integer in romanNumeralMap:\n        while s[index:index + len(numeral)] == numeral:\n            result += integer\n            index += len(numeral)\n    return result\n\n\ndef parse_args() -> argparse.Namespace:\n    parser = argparse.ArgumentParser(\n        prog='roman',\n        description='convert between roman and arabic numerals'\n    )\n    parser.add_argument('number', help='the value to convert')\n    parser.add_argument(\n        '-r', '--reverse',\n        action='store_true',\n        default=False,\n        help='convert roman to numeral (case insensitive) [default: False]')\n\n    args = parser.parse_args()\n    args.number = args.number\n    return args\n\n\ndef main() -> int:\n    args = parse_args()\n    if args.reverse:\n        r = fromRoman(args.number)\n        print(r)\n    else:\n        i = int(args.number)\n        n = toRoman(i)\n        print(n)\n\n    return 0\n\n\nif __name__ == \"__main__\":  # pragma: no cover\n    sys.exit(main())  # pragma: no cover\n"
+ },
+ "line_coverage": 0.968,
+ "cases": [
+  {
+   "stdin": "",
+   "args": [
+    "42"
+   ],
+   "expected": "XLII\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "",
+   "args": [
+    "0"
+   ],
+   "expected": "N\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "",
+   "args": [
+    "4999"
+   ],
+   "expected": "MMMMCMXCIX\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "",
+   "args": [
+    "-r",
+    "MMXVIII"
+   ],
+   "expected": "2018\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "",
+   "args": [
+    "-r",
+    "n"
+   ],
+   "expected": "0\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "",
+   "args": [
+    "-r",
+    "  xviii  "
+   ],
+   "expected": "18\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "",
+   "args": [
+    "39"
+   ],
+   "expected": "XXXIX\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "",
+   "args": [
+    "-r",
+    "xxxix"
+   ],
+   "expected": "39\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "",
+   "args": [
+    "-r",
+    "N"
+   ],
+   "expected": "0\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "",
+   "args": [
+    "3888"
+   ],
+   "expected": "MMMDCCCLXXXVIII\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "",
+   "args": [
+    "-r",
+    "mcmxcix"
+   ],
+   "expected": "1999\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "",
+   "args": [
+    "10"
+   ],
+   "expected": "X\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "",
+   "args": [
+    "100"
+   ],
+   "expected": "C\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "",
+   "args": [
+    "21"
+   ],
+   "expected": "XXI\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "",
+   "args": [
+    "1944"
+   ],
+   "expected": "MCMXLIV\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "",
+   "args": [
+    "1"
+   ],
+   "expected": "I\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "",
+   "args": [
+    "5000"
+   ],
+   "expected": "",
+   "exit": {
+    "code": 1,
+    "crash": "OutOfRangeError: number out of range (must be 0..4999)"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "",
+   "args": [
+    "3.14"
+   ],
+   "expected": "",
+   "exit": {
+    "code": 1,
+    "crash": "ValueError: invalid literal for int() with base 10: '3.14'"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "",
+   "args": [
+    "-r",
+    "invalid"
+   ],
+   "expected": "",
+   "exit": {
+    "code": 1,
+    "crash": "InvalidRomanNumeralError: Invalid Roman numeral: INVALID"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "",
+   "args": [
+    "-r",
+    "MÉV"
+   ],
+   "expected": "",
+   "exit": {
+    "code": 1,
+    "crash": "InvalidRomanNumeralError: Invalid Roman numeral: MÉV"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "",
+   "args": [
+    "-r",
+    "IM"
+   ],
+   "expected": "",
+   "exit": {
+    "code": 1,
+    "crash": "InvalidRomanNumeralError: Invalid Roman numeral: IM"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "",
+   "args": [
+    "-r",
+    "mé"
+   ],
+   "expected": "",
+   "exit": {
+    "code": 1,
+    "crash": "InvalidRomanNumeralError: Invalid Roman numeral: MÉ"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "",
+   "args": [
+    "-r",
+    "MMXVßII"
+   ],
+   "expected": "",
+   "exit": {
+    "code": 1,
+    "crash": "InvalidRomanNumeralError: Invalid Roman numeral: MMXVSSII"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "",
+   "args": [
+    "-r",
+    "中"
+   ],
+   "expected": "",
+   "exit": {
+    "code": 1,
+    "crash": "InvalidRomanNumeralError: Invalid Roman numeral: 中"
+   },
+   "origin": "error exit"
+  }
+ ]
+}

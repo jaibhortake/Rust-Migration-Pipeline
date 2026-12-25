@@ -1,0 +1,159 @@
+{
+ "name": "cpp_matrix_exponentiation",
+ "files": {
+  "matrix_exponentiation.cpp": "/**\n@file\n@brief Matrix Exponentiation.\n\nThe problem can be solved with DP but constraints are high.\n<br/>\\f$a_i = b_i\\f$ (for \\f$i <= k\\f$)\n<br/>\\f$a_i = c_1 a_{i-1} + c_2 a_{i-2} + ... + c_k a_{i-k}\\f$ (for \\f$i > k\\f$)\n<br/>Taking the example of Fibonacci series, \\f$k=2\\f$\n<br/>\\f$b_1 = 1,\\; b_2=1\\f$\n<br/>\\f$c_1 = 1,\\; c_2=1\\f$\n<br/>\\f$a = \\begin{bmatrix}0& 1& 1& 2& \\ldots\\end{bmatrix}\\f$\n<br/>This way you can find the \\f$10^{18}\\f$ fibonacci number%MOD.\nI have given a general way to use it. The program takes the input of B and C\nmatrix.\n\nSteps for Matrix Expo\n1. Create vector F1 : which is the copy of B.\n2. Create transpose matrix (Learn more about it on the internet)\n3. Perform \\f$T^{n-1}\\f$ [transpose matrix to the power n-1]\n4. Multiply with F to get the last matrix of size (1\\f$\\times\\f$k).\n\nThe first element of this matrix is the required result.\n*/\n\n#include <iostream>\n#include <vector>\n\nusing std::cin;\nusing std::cout;\nusing std::vector;\n\n/*! shorthand definition for `int64_t` */\n#define ll int64_t\n\n/*! shorthand definition for `std::endl` */\n#define endl std::endl\n\n/*! shorthand definition for `int64_t` */\n#define pb push_back\n#define MOD 1000000007\n\n/** global variable mat_size\n * @todo @stepfencurryxiao add documetnation\n */\nll mat_size;\n\n/** global vector variables used in the ::ans function.\n * @todo @stepfencurryxiao add documetnation\n */\nvector<ll> fib_b, fib_c;\n\n/** To multiply 2 matrices\n * \\param [in] A matrix 1 of size (m\\f$\\times\\f$n)\n * \\param [in] B \\p matrix 2 of size (p\\f$\\times\\f$q)\\n\\note \\f$p=n\\f$\n * \\result matrix of dimension (m\\f$\\times\\f$q)\n */\nvector<vector<ll>> multiply(const vector<vector<ll>> &A,\n                            const vector<vector<ll>> &B) {\n    vector<vector<ll>> C(mat_size + 1, vector<ll>(mat_size + 1));\n    for (ll i = 1; i <= mat_size; i++) {\n        for (ll j = 1; j <= mat_size; j++) {\n            for (ll z = 1; z <= mat_size; z++) {\n                C[i][j] = (C[i][j] + (A[i][z] * B[z][j]) % MOD) % MOD;\n            }\n        }\n    }\n    return C;\n}\n\n/** computing integer power of a matrix using recursive multiplication.\n * @note A must be a square matrix for this algorithm.\n * \\param [in] A base matrix\n * \\param [in] p exponent\n * \\return matrix of same dimension as A\n */\nvector<vector<ll>> power(const vector<vector<ll>> &A, ll p) {\n    if (p == 1)\n        return A;\n    if (p % 2 == 1) {\n        return multiply(A, power(A, p - 1));\n    } else {\n        vector<vector<ll>> X = power(A, p / 2);\n        return multiply(X, X);\n    }\n}\n\n/*! Wrapper for Fibonacci\n * \\param[in] n \\f$n^\\text{th}\\f$ Fibonacci number\n * \\return \\f$n^\\text{th}\\f$ Fibonacci number\n */\nll ans(ll n) {\n    if (n == 0)\n        return 0;\n    if (n <= mat_size)\n        return fib_b[n - 1];\n    // F1\n    vector<ll> F1(mat_size + 1);\n    for (ll i = 1; i <= mat_size; i++) F1[i] = fib_b[i - 1];\n\n    // Transpose matrix\n    vector<vector<ll>> T(mat_size + 1, vector<ll>(mat_size + 1));\n    for (ll i = 1; i <= mat_size; i++) {\n        for (ll j = 1; j <= mat_size; j++) {\n            if (i < mat_size) {\n                if (j == i + 1)\n                    T[i][j] = 1;\n                else\n                    T[i][j] = 0;\n                continue;\n            }\n            T[i][j] = fib_c[mat_size - j];\n        }\n    }\n    // T^n-1\n    T = power(T, n - 1);\n\n    // T*F1\n    ll res = 0;\n    for (ll i = 1; i <= mat_size; i++) {\n        res = (res + (T[1][i] * F1[i]) % MOD) % MOD;\n    }\n    return res;\n}\n\n/** Main function */\nint main() {\n    cin.tie(0);\n    cout.tie(0);\n    ll t;\n    cin >> t;\n    ll i, x;\n    while (t--) {\n        cin >> mat_size;\n        for (i = 0; i < mat_size; i++) {\n            cin >> x;\n            fib_b.pb(x);\n        }\n        for (i = 0; i < mat_size; i++) {\n            cin >> x;\n            fib_c.pb(x);\n        }\n        cin >> x;\n        cout << ans(x) << endl;\n        fib_b.clear();\n        fib_c.clear();\n    }\n    return 0;\n}\n"
+ },
+ "line_coverage": 1.0,
+ "cases": [
+  {
+   "stdin": "1\n2\n1 1\n1 1\n10\n",
+   "expected": "55\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1\n3\n2 3 5\n1 0 1\n0\n",
+   "expected": "0\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1\n1\n7\n2\n50\n",
+   "expected": "646364641\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1\n4\n0 0 0 1\n-1 2 -1 3\n7\n",
+   "expected": "-6\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1\n3\n1 1 2\n1 1 1\n1000000000000000000\n",
+   "expected": "926781415\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "3\n2\n1 2\n1 1\n1\n5\n3\n3 1 4 1 5\n0 0 0 0 0\n4\n2\n10 20\n0 0\n100\n",
+   "expected": "1\n0\n492267471\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1\n3\n5 0 0\n0 0 1\n1000000\n",
+   "expected": "5\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1\n0\n5\n",
+   "expected": "0\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1\n2\n1 1\né é\n5\n",
+   "expected": "0\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1\n100\n1 1 1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1 1 1\n123456789012345678\n",
+   "expected": "251971801\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1\n1 5 3 0\n",
+   "expected": "0\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1\n1 7 2 1\n",
+   "expected": "7\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1\n2 1 1 1 1 10\n",
+   "expected": "55\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1\n3 1 2 3 1 0 2 5\n",
+   "expected": "9\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1\n2 1 1 1 1 1000000000000000000\n",
+   "expected": "209783453\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1\n3 -1 0 1 -1 -2 -3 6\n",
+   "expected": "-3\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1\n0 5\n",
+   "expected": "0\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "2\n10\n1 1 1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1 1 1\n20\n1\n2\n3\n10\n",
+   "expected": "4609\n39366\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1\nabc\n",
+   "expected": "0\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1\n3 1 2\n",
+   "expected": "2\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "1\n3\n2 3 0\n1 0 1\n0\n",
+   "expected": "0\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1\n10 1 1 1 1 10\n",
+   "expected": "10\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1\n2\n1 1\n1 1\né é\n5\n",
+   "expected": "0\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1\n2\n1 1\n5\n",
+   "expected": "325\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1\n0\n5\n5\n",
+   "expected": "0\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1\n3 1 3 2\n",
+   "expected": "3\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1\n3\n1 100 2\n1 1 1\n1000000000000000000\n",
+   "expected": "291106298\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1\n1 5 0 3 0\n",
+   "expected": "0\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "0\nabc\n",
+   "expected": "",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1\n2\n1 100\n1 1\n10\n",
+   "expected": "3421\n",
+   "origin": "random variation"
+  }
+ ]
+}

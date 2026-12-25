@@ -1,0 +1,231 @@
+{
+ "name": "py_postfix_evaluation",
+ "files": {
+  "postfix_evaluation.py": "\"\"\"\nReverse Polish Nation is also known as Polish postfix notation or simply postfix\nnotation.\nhttps://en.wikipedia.org/wiki/Reverse_Polish_notation\nClassic examples of simple stack implementations.\nValid operators are +, -, *, /.\nEach operand may be an integer or another expression.\n\nOutput:\n\nEnter a Postfix Equation (space separated) = 5 6 9 * +\n Symbol  |    Action    | Stack\n-----------------------------------\n       5 | push(5)      | 5\n       6 | push(6)      | 5,6\n       9 | push(9)      | 5,6,9\n         | pop(9)       | 5,6\n         | pop(6)       | 5\n       * | push(6*9)    | 5,54\n         | pop(54)      | 5\n         | pop(5)       |\n       + | push(5+54)   | 59\n\n        Result =  59\n\"\"\"\n\n# Defining valid unary operator symbols\nUNARY_OP_SYMBOLS = (\"-\", \"+\")\n\n# operators & their respective operation\nOPERATORS = {\n    \"^\": lambda p, q: p**q,\n    \"*\": lambda p, q: p * q,\n    \"/\": lambda p, q: p / q,\n    \"+\": lambda p, q: p + q,\n    \"-\": lambda p, q: p - q,\n}\n\n\ndef parse_token(token: str | float) -> float | str:\n    \"\"\"\n    Converts the given data to the appropriate number if it is indeed a number, else\n    returns the data as it is with a False flag. This function also serves as a check\n    of whether the input is a number or not.\n\n    Parameters\n    ----------\n    token: The data that needs to be converted to the appropriate operator or number.\n\n    Returns\n    -------\n    float or str\n        Returns a float if `token` is a number or a str if `token` is an operator\n    \"\"\"\n    if token in OPERATORS:\n        return token\n    try:\n        return float(token)\n    except ValueError:\n        msg = f\"{token} is neither a number nor a valid operator\"\n        raise ValueError(msg)\n\n\ndef evaluate(post_fix: list[str], verbose: bool = False) -> float:\n    \"\"\"\n    Evaluate postfix expression using a stack.\n    >>> evaluate([\"0\"])\n    0.0\n    >>> evaluate([\"-0\"])\n    -0.0\n    >>> evaluate([\"1\"])\n    1.0\n    >>> evaluate([\"-1\"])\n    -1.0\n    >>> evaluate([\"-1.1\"])\n    -1.1\n    >>> evaluate([\"2\", \"1\", \"+\", \"3\", \"*\"])\n    9.0\n    >>> evaluate([\"2\", \"1.9\", \"+\", \"3\", \"*\"])\n    11.7\n    >>> evaluate([\"2\", \"-1.9\", \"+\", \"3\", \"*\"])\n    0.30000000000000027\n    >>> evaluate([\"4\", \"13\", \"5\", \"/\", \"+\"])\n    6.6\n    >>> evaluate([\"2\", \"-\", \"3\", \"+\"])\n    1.0\n    >>> evaluate([\"-4\", \"5\", \"*\", \"6\", \"-\"])\n    -26.0\n    >>> evaluate([])\n    0\n    >>> evaluate([\"4\", \"-\", \"6\", \"7\", \"/\", \"9\", \"8\"])\n    Traceback (most recent call last):\n    ...\n    ArithmeticError: Input is not a valid postfix expression\n\n    Parameters\n    ----------\n    post_fix:\n        The postfix expression is tokenized into operators and operands and stored\n        as a Python list\n\n    verbose:\n        Display stack contents while evaluating the expression if verbose is True\n\n    Returns\n    -------\n    float\n        The evaluated value\n    \"\"\"\n    if not post_fix:\n        return 0\n    # Checking the list to find out whether the postfix expression is valid\n    valid_expression = [parse_token(token) for token in post_fix]\n    if verbose:\n        # print table header\n        print(\"Symbol\".center(8), \"Action\".center(12), \"Stack\", sep=\" | \")\n        print(\"-\" * (30 + len(post_fix)))\n    stack = []\n    for x in valid_expression:\n        if x not in OPERATORS:\n            stack.append(x)  # append x to stack\n            if verbose:\n                # output in tabular format\n                print(\n                    f\"{x}\".rjust(8),\n                    f\"push({x})\".ljust(12),\n                    stack,\n                    sep=\" | \",\n                )\n            continue\n        # If x is operator\n        # If only 1 value is inside the stack and + or - is encountered\n        # then this is unary + or - case\n        if x in UNARY_OP_SYMBOLS and len(stack) < 2:\n            b = stack.pop()  # pop stack\n            if x == \"-\":\n                b *= -1  # negate b\n            stack.append(b)\n            if verbose:\n                # output in tabular format\n                print(\n                    \"\".rjust(8),\n                    f\"pop({b})\".ljust(12),\n                    stack,\n                    sep=\" | \",\n                )\n                print(\n                    str(x).rjust(8),\n                    f\"push({x}{b})\".ljust(12),\n                    stack,\n                    sep=\" | \",\n                )\n            continue\n        b = stack.pop()  # pop stack\n        if verbose:\n            # output in tabular format\n            print(\n                \"\".rjust(8),\n                f\"pop({b})\".ljust(12),\n                stack,\n                sep=\" | \",\n            )\n\n        a = stack.pop()  # pop stack\n        if verbose:\n            # output in tabular format\n            print(\n                \"\".rjust(8),\n                f\"pop({a})\".ljust(12),\n                stack,\n                sep=\" | \",\n            )\n        # evaluate the 2 values popped from stack & push result to stack\n        stack.append(OPERATORS[x](a, b))  # type: ignore[index]\n        if verbose:\n            # output in tabular format\n            print(\n                f\"{x}\".rjust(8),\n                f\"push({a}{x}{b})\".ljust(12),\n                stack,\n                sep=\" | \",\n            )\n    # If everything is executed correctly, the stack will contain\n    # only one element which is the result\n    if len(stack) != 1:\n        raise ArithmeticError(\"Input is not a valid postfix expression\")\n    return float(stack[0])\n\n\nif __name__ == \"__main__\":\n    # Create a loop so that the user can evaluate postfix expressions multiple times\n    while True:\n        expression = input(\"Enter a Postfix Expression (space separated): \").split(\" \")\n        prompt = \"Do you want to see stack contents while evaluating? [y/N]: \"\n        verbose = input(prompt).strip().lower() == \"y\"\n        output = evaluate(expression, verbose)\n        print(\"Result = \", output)\n        prompt = \"Do you want to enter another expression? [y/N]: \"\n        if input(prompt).strip().lower() != \"y\":\n            break\n"
+ },
+ "line_coverage": 0.982,
+ "cases": [
+  {
+   "stdin": "5 6 9 * +\ny\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]:  Symbol  |    Action    | Stack\n-----------------------------------\n     5.0 | push(5.0)    | [5.0]\n     6.0 | push(6.0)    | [5.0, 6.0]\n     9.0 | push(9.0)    | [5.0, 6.0, 9.0]\n         | pop(9.0)     | [5.0, 6.0]\n         | pop(6.0)     | [5.0]\n       * | push(6.0*9.0) | [5.0, 54.0]\n         | pop(54.0)    | [5.0]\n         | pop(5.0)     | []\n       + | push(5.0+54.0) | [59.0]\nResult =  59.0\nDo you want to enter another expression? [y/N]: ",
+   "origin": "model"
+  },
+  {
+   "stdin": "-0\n\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  -0.0\nDo you want to enter another expression? [y/N]: ",
+   "origin": "model"
+  },
+  {
+   "stdin": "5 -\ny\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]:  Symbol  |    Action    | Stack\n--------------------------------\n     5.0 | push(5.0)    | [5.0]\n         | pop(-5.0)    | [-5.0]\n       - | push(--5.0)  | [-5.0]\nResult =  -5.0\nDo you want to enter another expression? [y/N]: ",
+   "origin": "model"
+  },
+  {
+   "stdin": "1000000 3 /\n\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  333333.3333333333\nDo you want to enter another expression? [y/N]: ",
+   "origin": "model"
+  },
+  {
+   "stdin": "7 7 + 7 *\n\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  98.0\nDo you want to enter another expression? [y/N]: ",
+   "origin": "model"
+  },
+  {
+   "stdin": "5 6 +\n\ny\n9 -\ny\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  11.0\nDo you want to enter another expression? [y/N]: Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]:  Symbol  |    Action    | Stack\n--------------------------------\n     9.0 | push(9.0)    | [9.0]\n         | pop(-9.0)    | [-9.0]\n       - | push(--9.0)  | [-9.0]\nResult =  -9.0\nDo you want to enter another expression? [y/N]: ",
+   "origin": "model"
+  },
+  {
+   "stdin": "42\nN\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  42.0\nDo you want to enter another expression? [y/N]: ",
+   "origin": "model"
+  },
+  {
+   "stdin": "2 1.9 + 3 *\nn\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  11.7\nDo you want to enter another expression? [y/N]: ",
+   "origin": "model"
+  },
+  {
+   "stdin": "4 13 5 / +\nn\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  6.6\nDo you want to enter another expression? [y/N]: ",
+   "origin": "model"
+  },
+  {
+   "stdin": "-1.1\nn\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  -1.1\nDo you want to enter another expression? [y/N]: ",
+   "origin": "model"
+  },
+  {
+   "stdin": "2 10 ^\nn\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  1024.0\nDo you want to enter another expression? [y/N]: ",
+   "origin": "model"
+  },
+  {
+   "stdin": "5 0 9 * +\ny\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]:  Symbol  |    Action    | Stack\n-----------------------------------\n     5.0 | push(5.0)    | [5.0]\n     0.0 | push(0.0)    | [5.0, 0.0]\n     9.0 | push(9.0)    | [5.0, 0.0, 9.0]\n         | pop(9.0)     | [5.0, 0.0]\n         | pop(0.0)     | [5.0]\n       * | push(0.0*9.0) | [5.0, 0.0]\n         | pop(0.0)     | [5.0]\n         | pop(5.0)     | []\n       + | push(5.0+0.0) | [5.0]\nResult =  5.0\nDo you want to enter another expression? [y/N]: ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "10\nN\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  10.0\nDo you want to enter another expression? [y/N]: ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "7 7 + 7 *\n\n\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  98.0\nDo you want to enter another expression? [y/N]: ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1000000 3 /\n\nn\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  333333.3333333333\nDo you want to enter another expression? [y/N]: ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "0.1\nn\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  0.1\nDo you want to enter another expression? [y/N]: ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "42\nß\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  42.0\nDo you want to enter another expression? [y/N]: ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "5 6 9 * +\ny\n中\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]:  Symbol  |    Action    | Stack\n-----------------------------------\n     5.0 | push(5.0)    | [5.0]\n     6.0 | push(6.0)    | [5.0, 6.0]\n     9.0 | push(9.0)    | [5.0, 6.0, 9.0]\n         | pop(9.0)     | [5.0, 6.0]\n         | pop(6.0)     | [5.0]\n       * | push(6.0*9.0) | [5.0, 54.0]\n         | pop(54.0)    | [5.0]\n         | pop(5.0)     | []\n       + | push(5.0+54.0) | [59.0]\nResult =  59.0\nDo you want to enter another expression? [y/N]: ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2\nN\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  2.0\nDo you want to enter another expression? [y/N]: ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "-9.1\nn\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  -9.1\nDo you want to enter another expression? [y/N]: ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "5 6 4 * +\ny\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]:  Symbol  |    Action    | Stack\n-----------------------------------\n     5.0 | push(5.0)    | [5.0]\n     6.0 | push(6.0)    | [5.0, 6.0]\n     4.0 | push(4.0)    | [5.0, 6.0, 4.0]\n         | pop(4.0)     | [5.0, 6.0]\n         | pop(6.0)     | [5.0]\n       * | push(6.0*4.0) | [5.0, 24.0]\n         | pop(24.0)    | [5.0]\n         | pop(5.0)     | []\n       + | push(5.0+24.0) | [29.0]\nResult =  29.0\nDo you want to enter another expression? [y/N]: ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "5.5 -\ny\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]:  Symbol  |    Action    | Stack\n--------------------------------\n     5.5 | push(5.5)    | [5.5]\n         | pop(-5.5)    | [-5.5]\n       - | push(--5.5)  | [-5.5]\nResult =  -5.5\nDo you want to enter another expression? [y/N]: ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "-0\nn\n\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  -0.0\nDo you want to enter another expression? [y/N]: ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "-1.11\nn\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  -1.11\nDo you want to enter another expression? [y/N]: ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1000000 3.5 /\n\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  285714.28571428574\nDo you want to enter another expression? [y/N]: ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "5 -6 +\n\ny\n9 -\ny\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  -1.0\nDo you want to enter another expression? [y/N]: Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]:  Symbol  |    Action    | Stack\n--------------------------------\n     9.0 | push(9.0)    | [9.0]\n         | pop(-9.0)    | [-9.0]\n       - | push(--9.0)  | [-9.0]\nResult =  -9.0\nDo you want to enter another expression? [y/N]: ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "4 13 2 / +\nn\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  10.5\nDo you want to enter another expression? [y/N]: ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "42\nn\nN\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  42.0\nDo you want to enter another expression? [y/N]: ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "7 7 + 7 *\nn\n\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  98.0\nDo you want to enter another expression? [y/N]: ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "0 10 ^\nn\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  0.0\nDo you want to enter another expression? [y/N]: ",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "3 4 + café\n\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: ",
+   "exit": {
+    "code": 1,
+    "crash": "ValueError: café is neither a number nor a valid operator"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "\n\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: ",
+   "exit": {
+    "code": 1,
+    "crash": "ValueError:  is neither a number nor a valid operator"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "1 2\n\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: ",
+   "exit": {
+    "code": 1,
+    "crash": "ArithmeticError: Input is not a valid postfix expression"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "4 0 /\n\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: ",
+   "exit": {
+    "code": 1,
+    "crash": "ZeroDivisionError: float division by zero"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "5 é +\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: ",
+   "exit": {
+    "code": 1,
+    "crash": "ValueError: é is neither a number nor a valid operator"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "-\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: ",
+   "exit": {
+    "code": 1,
+    "crash": "IndexError: pop from empty list"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "7 7 + 7 *\n\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: Result =  98.0\nDo you want to enter another expression? [y/N]: ",
+   "exit": {
+    "code": 1,
+    "crash": "EOFError: EOF when reading a line"
+   },
+   "origin": "error exit"
+  },
+  {
+   "stdin": "2 1.-9 + 3 *\nn\nn\n",
+   "expected": "Enter a Postfix Expression (space separated): Do you want to see stack contents while evaluating? [y/N]: ",
+   "exit": {
+    "code": 1,
+    "crash": "ValueError: 1.-9 is neither a number nor a valid operator"
+   },
+   "origin": "error exit"
+  }
+ ]
+}

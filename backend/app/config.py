@@ -73,11 +73,11 @@ class Settings(BaseSettings):
     cache_salt: str = ""  # a different value makes the LLM cache miss: independent repeats in the benchmark
     bridges: bool = True  # build and test incremental-migration bridges (PyO3 / C ABI) for migrated modules
     item_translation: bool = True  # translate per function/class (skeleton first) instead of whole files
-    item_threshold_loc: int = 60  # files smaller than this are translated whole
+    item_threshold_loc: int = 400  # smaller files are translated whole: the model sees all of the source and it fits one reply
     parallel_translate: int = 3  # modules translated at the same time (LLM calls only)
     max_module_fix_attempts: int = 3
     max_item_fix_attempts: int = 2
-    max_verify_attempts: int = 4
+    max_verify_attempts: int = 4  # repair rounds without progress; twice as many in total
     coverage_target: float = 0.95
     max_tests: int = 40
     exploration_runs: int = 80

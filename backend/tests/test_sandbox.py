@@ -81,6 +81,13 @@ async def build(sb, main: str):
     return await sb.run([sb.rust_exe()], "rust", "")
 
 
+def attempt(convert, text: str) -> str:
+    try:
+        return f"Some({convert(text)})"
+    except ValueError:
+        return "None"
+
+
 async def test_the_rust_in_the_skill_files_compiles_and_behaves_like_the_original_language(sb):
     code = {s.name: "\n".join(re.findall(r"```rust\n(.*?)```", s.text, re.S)) for s in load_skills()}
     mods = "".join(f"mod {n.replace('-', '_')} {{\n{c}\n}}\n" for n, c in code.items() if c)
@@ -91,6 +98,8 @@ async def test_the_rust_in_the_skill_files_compiles_and_behaves_like_the_origina
     main += "".join(f'println!("{{}}", python_float_output::py_float({x!r}f64));\n' for x in floats)
     main += "".join(f'println!("{{}} {{}}", python_integers::floor_div({a}, {b}), python_integers::floor_mod({a}, {b}));\n' for a, b in pairs)
     main += 'println!("{}", first_maximum::first_longest(&["a", "bb", "cc"]).unwrap());\n'
+    texts = ["7", " 7 ", "+7", "1_000", "_1", "1_", "1__0", "3.5", "", "-_1", "1e3", "abc", "inf"]
+    main += "".join(f'println!("{{:?}} {{:?}}", python_number_parsing::py_int("{x}"), python_number_parsing::py_float_from("{x}"));\n' for x in texts)
     main += 'let t: Vec<char> = "héllo".chars().collect();\n'
     main += "".join(f'println!("{{}}", text_by_character::slice(&t, {a}, {b}));\n' for a, b in [(1, 3), (-3, 99), (4, 2)])
     main += "".join(f'println!("{{}}", cpp_stream_formatting::cout_f64({x!r}f64));\n' for x in streams) + "}\n"
@@ -99,8 +108,48 @@ async def test_the_rust_in_the_skill_files_compiles_and_behaves_like_the_origina
     await sb.write_files("c", {"m.cpp": cpp})
     c = await sb.run(["sh", "-c", "g++ m.cpp -o m && ./m"], "c", timeout=60)
     expected = [repr(x) for x in floats] + [f"{a // b} {a % b}" for a, b in pairs] + [max(["a", "bb", "cc"], key=len)]
+    expected += [f"{attempt(int, x)} {attempt(float, x)}" for x in texts]
     expected += ["héllo"[a:b] for a, b in [(1, 3), (-3, 99), (4, 2)]] + c.stdout.split("\n")[:-1]
     assert r.stdout.split("\n")[:-1] == expected, r.stderr
+
+
+CIN_CPP = """#include <iostream>
+#include <string>
+int main() {
+    int n = 7, m = 8; double d = 1.5; std::string w = "-", l = "-"; char c = '-';
+    std::cin >> n >> m; std::cout << n << ' ' << m << ' ' << bool(std::cin) << '\\n'; std::cin.clear();
+    std::cin >> d; std::cout << std::fixed << d << ' ' << bool(std::cin) << '\\n'; std::cin.clear();
+    std::cin >> c >> w; std::cout << c << w << ' ' << bool(std::cin) << '\\n'; std::cin.clear();
+    std::getline(std::cin, l); std::cout << l << ' ' << bool(std::cin) << '\\n';
+}
+"""
+CIN_RS = """fn main() {
+    let (lo, hi) = (i64::from(i32::MIN), i64::from(i32::MAX));
+    let mut cin = Cin::new();
+    let n = cin.int(7, lo, hi);
+    let m = cin.int(8, lo, hi);
+    println!("{n} {m} {}", i32::from(cin.ok)); cin.ok = true;
+    let d = cin.double(1.5);
+    println!("{d:.6} {}", i32::from(cin.ok)); cin.ok = true;
+    let c = cin.char().unwrap_or(b'-') as char;
+    let w = cin.word().unwrap_or("-".into());
+    println!("{c}{w} {}", i32::from(cin.ok)); cin.ok = true;
+    let l = cin.line();
+    println!("{} {}", l.clone().unwrap_or_default(), i32::from(l.is_some()));
+}
+"""
+
+
+async def test_the_reader_for_formatted_input_behaves_like_cin(sb):
+    skill = next(s.text for s in load_skills() if s.name == "cpp-formatted-input")
+    await sb.write_files("c", {"m.cpp": CIN_CPP})
+    assert (await sb.run(["g++", "m.cpp", "-o", "m"], "c", timeout=60)).ok
+    await build(sb, re.search(r"```rust\n(.*?)```", skill, re.S).group(1) + CIN_RS)
+    inputs = ["3.14 9 a b\nline two", "12abc 5\n", "abc", "99999999999 -99999999999 1", "-5 +6 -1.5e2 z zz\n\n", "- 3", "1 2 .5.5 q", "1 2 1e", "1 2 1e5x 7\n"]
+    inputs += ["1\v2\f3", "1 2 5. x", "+-3", "1 2 abc d e\nf", "1 2 -e3", "2147483647 2147483648 3", "1 2 3 4 5\n", "1 2 3 4 5 6  \n7", "1 2 1e2.5 k"]
+    for text in inputs:
+        a, b = await sb.run(["./m"], "c", stdin=text), await sb.run([sb.rust_exe()], "c", stdin=text)
+        assert a.stdout == b.stdout, text
 
 
 COPY_RS = """use std::io::Read;

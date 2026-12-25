@@ -159,6 +159,15 @@ def judge(case: dict, r: RunResult) -> str:
     return max(verdicts, key=_VERDICTS.index)
 
 
+def first_difference(expected: str, actual: str) -> str:
+    """Where two outputs part, with the invisible characters visible."""
+    if expected == actual:
+        return "The standard output is the same; the exit status, the error message or a file differs."
+    i = next((i for i, (a, b) in enumerate(zip(expected, actual, strict=False)) if a != b), min(len(expected), len(actual)))
+    line, start = expected.count("\n", 0, i) + 1, max(0, i - 40)
+    return f"First difference in line {line}: expected {expected[start : i + 60]!r}, got {actual[start : i + 60]!r}"
+
+
 def public_api(rust: str, limit: int = 60) -> str:
     keep = []
     for line in rust.splitlines():
@@ -591,6 +600,11 @@ class Migration:
             return await self._tests_failed("the original program failed or timed out when run", self.last_reject)
         return await self._settle_references()
 
+    @property
+    def args_only(self) -> bool:
+        s = self.assessment["summary"]
+        return bool(s.get("reads_args")) and not s.get("reads_stdin", True)
+
     def _case_format(self) -> str:
         s = self.assessment["summary"]
         if not s.get("reads_args") and not self.uses_files:
@@ -616,7 +630,7 @@ class Migration:
         for attempt in range(3):
             again = f"\n\nThe program rejected every input of the previous attempt. Its last error:\n{self.last_reject}" if self.last_reject else ""
             text = await self.ask(system, f"Program ({self.project.language}):\n{listing}{focus}{self._case_format()}{again}", variant=attempt, cheap=True)
-            for c in tc.parse_cases(text)[:14]:
+            for c in tc.parse_cases(text, self.args_only)[:14]:
                 await self._try_input(c, "llm", False, runs)
             if self.cases:
                 break
@@ -655,7 +669,7 @@ class Migration:
                 f"Example valid inputs: {examples}{self._case_format()}\n\nProgram:\n" + self._source_listing(self.total_cov.uncovered()),
                 variant=rnd,
             )
-            for c in tc.parse_cases(text)[:8]:
+            for c in tc.parse_cases(text, self.args_only)[:8]:
                 await self._try_input(c, "targeted", True, runs)
         return await self._settle_references()
 
@@ -684,7 +698,12 @@ class Migration:
                 "the original program has undefined behaviour on every test input",
                 f"the original has undefined behaviour on every input: {self.ub_cases[0]['report']}",
             )
-        if all(c.get("exit") for c in kept):
+        if kept and all(c.get("exit") for c in kept):
+            return await self._tests_failed(
+                "no usable test inputs (the original failed on all generated inputs)",
+                f"the original program ended with an error on every input: {self.last_reject}",
+            )
+        if not kept:
             return await self._tests_failed("the original program's output is not deterministic")
         if not any(norm(c["expected"]) or c.get("expected_files", {}) != c.get("files", {}) for c in kept):
             return await self._tests_failed(
@@ -949,7 +968,7 @@ class Migration:
                 continue
             await self.emit("translate", "running", {"module": uid, "target": target, "item": it.id})
             prompt = item_prompt(self._lang, uid, it, self.rust[target], implemented, contract)
-            new_text, replaced, _ = replace_marked(self.rust[target], extract_block(await self.ask(system, prompt)))
+            new_text, replaced, _ = replace_marked(self.rust[target], extract_block(await self.ask(system, prompt)), marks)
             log = ItemLog(it.id, it.kind, marked=replaced)
             if not replaced:
                 log.status, log.note = "failed", "the reply contained no recognisable functions"
@@ -966,7 +985,7 @@ class Migration:
                     f"Current functions of item {it.id}:{chr(10)}```rust{chr(10)}{code}{chr(10)}```{chr(10)}{chr(10)}"
                     + prompts.FIX_ITEM.format(item=it.id, errors=err),
                 )
-                new_text, again, _ = replace_marked(self.rust[target], extract_block(fix))
+                new_text, again, _ = replace_marked(self.rust[target], extract_block(fix), marks)
                 if again:
                     self.rust[target] = new_text
                 ok, err = await self._check_unit(target)
@@ -1159,7 +1178,8 @@ class Migration:
                 self.result["message"] = message
             return False
 
-        for rnd in range(rounds + 1):
+        last = rounds  # the round after which there is no further repair; moves on while repairs help
+        for rnd in range(2 * rounds + 1):
             self.counters["verify_rounds"] = rnd + 1
             await self.emit("compile", "running", {"round": rnd + 1})
             ok, r = await self._compile_fix("crate", "src/main.rs", settings.max_module_fix_attempts, check=False)
@@ -1182,17 +1202,18 @@ class Migration:
             summary = {"passed": self.passed, "total": len(self.cases), "round": rnd + 1, "unfinished": stubs}
             await self.emit("verify", "ok" if first_fail is None and not stubs else "failed", summary)
             if best is None or (self.passed, -stubs) > best[0]:
+                last = min(rnd + rounds, 2 * rounds)
                 kept = {k: getattr(self, k) for k in ("passed", "numeric", "whitespace", "failures", "rust_seconds")}
                 best = ((self.passed, -stubs), dict(self.rust), kept)
             if first_fail is None:
                 if not stubs:
                     return True
-                if rnd == rounds:
+                if rnd == last:
                     break
                 ctx, shown = self._crate_context({p for p, t in self.rust.items() if todo_count(t)})
                 user = prompts.FIX_STUBS.format(count=stubs)
             else:
-                if rnd == rounds:
+                if rnd == last:
                     break
                 user = await self._mismatch_prompt(first_fail)
                 ctx, shown = self._crate_context({"src/main.rs"})
@@ -1225,7 +1246,12 @@ class Migration:
         ref = self._observed(o, exit_of(self.project.language, o))
         self.failures[0]["minimized"] = tc.show(small)
         hints = "\n".join(f"Hint: {r['title']}: {r['strategy']}" for r in self.assessment.get("risks", []) if r["severity"] != "low")[:2000]
+        where = first_difference(o.stdout, rr.stdout)
+        if len(self.failures) > 1:
+            where += f"\n{len(self.cases) - self.passed} of {len(self.cases)} tests fail. Others, shortened (fix their causes too):"
+            where += "".join(f"\n--- stdin:\n{f['stdin'][:300]}\n{first_difference(f['expected'], f['actual'])}" for f in self.failures[1:])
         return prompts.FIX_MISMATCH.format(
+            difference=where,
             stdin=tc.show(small),
             expected=tc.show_output(o.stdout, ref.get("expected_files"), rr.files if self.uses_files else None) + describe(ref.get("exit")),
             actual=self._actual(rr, ref),
@@ -1381,7 +1407,7 @@ class Migration:
                 original=self._source_listing(),
                 rust=ctx,
             )
-            out = tc.parse_cases(await self.ask(prompts.TARGETED_SYSTEM.split(" Lines marked")[0], task))[:24]
+            out = tc.parse_cases(await self.ask(prompts.TARGETED_SYSTEM.split(" Lines marked")[0], task), self.args_only)[:24]
         except LLMError:
             pass  # the random variations still work
         rng = random.Random(4321)

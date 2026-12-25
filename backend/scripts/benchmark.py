@@ -36,14 +36,16 @@ import random
 import subprocess
 import tempfile
 import time
+from dataclasses import replace
 from pathlib import Path
 
 from app.analysis.project import build_project
 from app.config import ROOT, settings
 from app.llm.client import Usage, available_providers, chat
+from app.mapping.libraries import ALLOWED_CRATES
 from app.pipeline import prompts
 from app.pipeline.runner import DRIVER, Migration, cargo_toml, crates_for, extract_block, judge, run_migration
-from app.sandbox import make_sandbox
+from app.sandbox import RunResult, make_sandbox
 from app.verify import cases as tc
 from app.verify.quality import score
 
@@ -57,8 +59,19 @@ ABLATIONS = {
     "no-targeting": "targeting",
     "no-mutants": "mutants",
 }
+# "before-fixes": the pipeline as it was before the first benchmark run exposed its defects; kept for comparison
+BEFORE = "before-fixes"
+# Added after the defects found on the other programs had been fixed; nothing was changed because of these.
+FRESH = (
+    "cpp_merge_sort",
+    "cpp_shortest_common_supersequence",
+    "cpp_topological_sort_by_kahns_algo",
+    "py_intro_sort",
+    "py_is_ipv6_address_valid",
+    "py_joint_probability_distribution",
+)
 SIMPLE = ("oneshot", "compile-loop", "py2many")
-CONFIGS = ("full", *ABLATIONS, *SIMPLE)
+CONFIGS = ("full", BEFORE, *ABLATIONS, *SIMPLE)
 ADVERSARIAL = " Be adversarial: choose inputs on which a careless translation to another language would most likely differ."
 
 
@@ -117,7 +130,7 @@ async def make_suite(name: str, files: dict[str, str]) -> None:
         system = (prompts.UNIT_TESTS_SYSTEM if m.library else prompts.TESTS_SYSTEM) + ADVERSARIAL
         for variant in (71, 72):
             text = await m.ask(system, f"Program ({m.project.language}):\n{m._source_listing()}{m._case_format()}", variant=variant)
-            for c in tc.parse_cases(text):
+            for c in tc.parse_cases(text, m.args_only):
                 await m._try_input(c, "model", False, runs)
         seeds = list(m.cases)
         for _ in range(60):
@@ -136,6 +149,20 @@ async def make_suite(name: str, files: dict[str, str]) -> None:
 
 
 # ---------------------------------------------------------------- methods
+def without_layout(case: dict, r: RunResult) -> tuple[dict, RunResult]:
+    """Both sides with every run of blanks and line breaks reduced to one space: tells wrong results from wrong layout."""
+
+    def flat(t: str) -> str:
+        return " ".join(t.split())
+
+    case = {**case, "expected": flat(case["expected"])}
+    if "stderr" in case.get("exit", {}):
+        case["exit"] = {**case["exit"], "stderr": flat(case["exit"]["stderr"])}
+    if case.get("expected_files") is not None:
+        case["expected_files"] = {n: flat(t) for n, t in case["expected_files"].items()}
+    return case, replace(r, stdout=flat(r.stdout), stderr=flat(r.stderr), files={n: flat(t) for n, t in r.files.items()})
+
+
 async def evaluate(rust: dict[str, str], suite: dict) -> dict:
     """Build a crate and run it on the held-out tests."""
     project = build_project(suite["files"])
@@ -146,18 +173,21 @@ async def evaluate(rust: dict[str, str], suite: dict) -> dict:
     if entry:
         m.entry_files = m.assessment["graph"]["units"][entry]["files"]
     ok = [c for c in suite["cases"] if "exit" not in c]
-    out = {"compiles": False, "passed": 0, "total": len(suite["cases"]), "normal_total": len(ok), "normal_passed": 0}
+    out = {"compiles": False, "passed": 0, "passed_loose": 0, "total": len(suite["cases"]), "normal_total": len(ok), "normal_passed": 0}
     await m.sb.start()
     try:
         await m.sb.write_files("rust", rust, clean=True)
+        await m.sb.write_files("run", {}, clean=True)
         if not (await m.sb.run(["cargo", "build", "--release", "--quiet", "--offline"], "rust", timeout=settings.build_timeout_s)).ok:
             return out
         out["compiles"] = True
         for c in suite["cases"]:
-            good = judge(c, await m.run_rust(c)) != "diff"
+            r = await m.run_rust(c)
+            good = judge(c, r) != "diff"
             out["passed"] += good
+            out["passed_loose"] += good or judge(*without_layout(c, r)) != "diff"
             out["normal_passed"] += good and "exit" not in c
-        q = score({p: t for p, t in rust.items() if p.endswith(".rs")}, await m.clippy(), 0)
+        q = score({p: t for p, t in rust.items() if p.startswith("src/")}, await m.clippy(), 0)
         out |= {"quality": q["score"], "unsafe": q["unsafe"], "clippy": q["clippy_warnings"]}
         return out
     finally:
@@ -178,14 +208,22 @@ async def pipeline(config: str, suite: dict) -> tuple[dict[str, str], dict]:
     }
 
 
+def with_manifest(code: str) -> dict[str, str]:
+    """main.rs plus a manifest with the crates it mentions, out of those the pipeline may use too."""
+    used = [line for name, line in ALLOWED_CRATES.items() if name.replace("-", "_") in code]
+    return {"Cargo.toml": cargo_toml(used), "src/main.rs": code}
+
+
 async def simple(config: str, suite: dict) -> tuple[dict[str, str], dict]:
     project = build_project(suite["files"])
     if config == "py2many":
         return py2many(project), {}
     usage = Usage()
     src = "\n\n".join(f"// ===== {p}\n{t}" for p, t in project.files.items())
-    msgs = [{"role": "system", "content": prompts.BASELINE_SYSTEM}, {"role": "user", "content": f"Language: {project.language}\n\n{src}"}]
-    toml = cargo_toml([])
+    msgs = [
+        {"role": "system", "content": prompts.BASELINE_SYSTEM.format(crates=", ".join(ALLOWED_CRATES))},
+        {"role": "user", "content": f"Language: {project.language}\n\n{src}"},
+    ]
     text = await chat(msgs, usage)
     code = extract_block(text)
     if config == "compile-loop":
@@ -193,7 +231,7 @@ async def simple(config: str, suite: dict) -> tuple[dict[str, str], dict]:
         await sb.start()
         try:
             for _ in range(3):
-                await sb.write_files("rust", {"Cargo.toml": toml, "src/main.rs": code}, clean=True)
+                await sb.write_files("rust", with_manifest(code), clean=True)
                 r = await sb.run(["cargo", "build", "--release", "--quiet", "--offline"], "rust", timeout=settings.build_timeout_s)
                 if r.ok:
                     break
@@ -205,7 +243,7 @@ async def simple(config: str, suite: dict) -> tuple[dict[str, str], dict]:
                 code = extract_block(text)
         finally:
             await sb.stop()
-    return {"Cargo.toml": toml, "src/main.rs": code}, {"usage": usage.to_dict()}
+    return with_manifest(code), {"usage": usage.to_dict()}
 
 
 def py2many(project) -> dict[str, str]:
@@ -217,8 +255,14 @@ def py2many(project) -> dict[str, str]:
         subprocess.run(["uvx", "py2many", "--rust", "--no-strict", "--outdir", f"{d}/out", f"{d}/in"], capture_output=True, timeout=300, text=True)
         out = {f.stem: f.read_text(encoding="utf-8", errors="replace") for f in Path(d, "out").rglob("*.rs")}
     entry = DRIVER if DRIVER in out else next(iter(out), "")
-    # py2many writes nightly scaffolding for cargo script; the crates it names are declared as far as the sandbox has them
-    return {"Cargo.toml": cargo_toml(crates_for([])), **{f"src/{'main' if n == entry else n}.rs": t for n, t in out.items()}}
+    # Its output wants the crate anyhow for `fn main() -> Result<()>`. The sandbox has no network, so a stand-in with the
+    # parts it uses is added: a missing crate must not count against the tool.
+    toml = cargo_toml(crates_for([])).replace("[dependencies]", '[dependencies]\nanyhow = { path = "anyhow" }')
+    shim = {
+        "anyhow/Cargo.toml": '[package]\nname = "anyhow"\nversion = "1.0.0"\nedition = "2021"\n',
+        "anyhow/src/lib.rs": "pub type Error = Box<dyn std::error::Error + Send + Sync>;\npub type Result<T, E = Error> = std::result::Result<T, E>;\n",
+    }
+    return {"Cargo.toml": toml, **shim, **{f"src/{'main' if n == entry else n}.rs": t for n, t in out.items()}}
 
 
 async def run(config: str, repeat: int, jobs: int, only: str) -> None:
@@ -236,7 +280,7 @@ async def run(config: str, repeat: int, jobs: int, only: str) -> None:
         seconds = round(time.monotonic() - t0, 1)
         if info.get("claim") == "failed" and "LLM unavailable" in info.get("message", ""):
             raise RuntimeError(info["message"])  # an outage says nothing about the method
-        row = {"name": name, **await evaluate(rust, suite), **info, "seconds": seconds}
+        row = {"name": name, **await evaluate(rust, suite), **info, "seconds": seconds, "rust": rust}
         with out.open("a", encoding="utf-8") as f:
             f.write(json.dumps(row) + "\n")
         print(f"{name:<36} {config:<13} held-out {row['passed']}/{row['total']}  claim {row.get('claim', '-')}  {seconds:.0f}s", flush=True)
@@ -263,6 +307,10 @@ def mcnemar(b: int, c: int) -> float:
 
 def correct(r: dict) -> bool:
     return bool(r["compiles"] and r["passed"] == r["total"])
+
+
+def loosely_correct(r: dict) -> bool:
+    return bool(r["compiles"] and r["passed_loose"] == r["total"])
 
 
 def mean(xs) -> float | None:
@@ -294,6 +342,7 @@ def summary(repeats: dict[int, dict[str, dict]]) -> dict:
         "correct": k,
         "share": k / n if n else None,
         "ci95": [low, high],
+        "correct_loose": sum(map(loosely_correct, rows)),
         "correct_normal": sum(r["compiles"] and r["normal_passed"] == r["normal_total"] for r in rows),
         "compiles": sum(r["compiles"] for r in rows),
         "test_pass_rate": mean(r["passed"] / r["total"] for r in rows),
@@ -327,7 +376,8 @@ def report() -> None:
         f"{len(suites)} open-source programs, {n_cases} held-out tests ({n_exits} of them error exits). Generated by `scripts/benchmark.py report`; "
         "the method is described in that file and in the README.",
         "",
-        "**Correct** = compiles and matches the original on every held-out test. **Wrong claims** = the pipeline said "
+        "**Correct** = compiles and matches the original on every held-out test, output layout and error exits included. "
+        "The two columns after the interval count the programs that are right when layout, or error exits, are left out of account. **Wrong claims** = the pipeline said "
         '"equivalent", but a held-out test differs. The p value compares with `full` on the same programs (exact McNemar test, first repeat).',
     ]
     for model, configs in data.items():
@@ -337,8 +387,8 @@ def report() -> None:
             "",
             f"## {model}",
             "",
-            "| Configuration | Correct | 95% interval | Without error exits | Compiles | Tests passed | Wrong claims | Quality | Model calls | Time | p vs full |",
-            "|---|---|---|---|---|---|---|---|---|---|---|",
+            "| Configuration | Correct | 95% interval | Ignoring white space | Ignoring error exits | Compiles | Tests passed | Wrong claims | Quality | Model calls | Time | p vs full |",
+            "|---|---|---|---|---|---|---|---|---|---|---|---|",
         ]
         for config in (c for c in CONFIGS if c in configs):
             s = summary(configs[config])
@@ -350,7 +400,7 @@ def report() -> None:
             p = "" if config == "full" or not both else f"{s['p']:.2f} ({b}:{c})"
             wrong = f"{s['wrong_claims']}/{s['claims']}" if config not in SIMPLE else "–"
             md.append(
-                f"| {config} | **{s['correct']}/{s['runs']}** ({pct(s['share'])}) | {pct(s['ci95'][0])}–{pct(s['ci95'][1])} | {s['correct_normal']}/{s['runs']} | "
+                f"| {config} | **{s['correct']}/{s['runs']}** ({pct(s['share'])}) | {pct(s['ci95'][0])}–{pct(s['ci95'][1])} | {s['correct_loose']}/{s['runs']} | {s['correct_normal']}/{s['runs']} | "
                 f"{s['compiles']}/{s['runs']} | {pct(s['test_pass_rate'])} | {wrong} | {'–' if s['quality'] is None else round(s['quality'])} | "
                 f"{s['calls']:.1f} | {s['seconds']:.0f} s | {p} |"
             )
@@ -362,6 +412,24 @@ def report() -> None:
                     f"Planted bugs (`full`): {s['planted']} planted, {s['caught_first']} ({pct(s['caught_first'] / s['planted'])}) caught by the first tests, "
                     f"{s['caught']} ({pct(s['caught'] / s['planted'])}) after tests were written for the rest. Those tests exposed a real translation bug {s['real_bugs']} times. "
                     f"Of {s['high_confidence']} results rated high confidence, {s['wrong_high_confidence']} were wrong on the held-out tests.",
+                ]
+            md += [
+                "",
+                "Fresh programs only (added after the last change to the pipeline):",
+                "",
+                "| Configuration | Correct | Ignoring white space |",
+                "|---|---|---|",
+            ]
+            for config in (c for c in CONFIGS if c in configs):
+                rows = [r[n] for r in configs[config].values() for n in FRESH if n in r]
+                if rows:
+                    md.append(f"| {config} | {sum(map(correct, rows))}/{len(rows)} | {sum(map(loosely_correct, rows))}/{len(rows)} |")
+            if BEFORE in configs:
+                old = configs[BEFORE][1]
+                same = [full[n] for n in old if n in full]
+                md += [
+                    "",
+                    f"The run before the fixes was stopped after {len(old)} programs: {sum(map(correct, old.values()))} correct. On the same programs `full` now has {sum(map(correct, same))} of {len(same)}.",
                 ]
             shown = [c for c in ("full", "compile-loop", "oneshot") if c in configs]
             md += [
@@ -375,7 +443,12 @@ def report() -> None:
                 cells = ["  ".join(f"{r[name]['passed']}/{r[name]['total']}" if name in r else "·" for _, r in sorted(configs[c].items())) for c in shown]
                 md.append(f"| {name} | " + " | ".join(cells) + " |")
     (HOME / "RESULTS.md").write_text("\n".join(md) + "\n", encoding="utf-8")
-    result["programs"], result["tests"] = len(suites), n_cases
+    result |= {"tests": n_cases, "error_exits": n_exits, "programs": {n: {"tests": len(s["cases"]), "rows": {}} for n, s in suites.items()}}
+    for model, configs in data.items():
+        for config, reps in configs.items():
+            for name in suites:
+                if got := [r[name]["passed"] for _, r in sorted(reps.items()) if name in r]:
+                    result["programs"][name]["rows"].setdefault(model, {})[config] = got
     (HOME / "summary.json").write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
     print("\n".join(md))
 
@@ -383,7 +456,7 @@ def report() -> None:
 async def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", choices=["suite", "run", "report"])
-    ap.add_argument("config", nargs="?", choices=CONFIGS, default="full")
+    ap.add_argument("config", nargs="?", choices=[c for c in CONFIGS if c != BEFORE], default="full")
     ap.add_argument("--repeat", type=int, default=1)
     ap.add_argument("--jobs", type=int, default=2, help="programs at the same time (also set MAX_CONCURRENT_JOBS)")
     ap.add_argument("--only", default="", help="part of a program's name")

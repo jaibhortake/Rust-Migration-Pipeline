@@ -1,0 +1,169 @@
+{
+ "name": "cpp_knapsack",
+ "files": {
+  "knapsack.cpp": "#include <iostream>\nusing namespace std;\n\nstruct Item {\n    int weight;\n    int profit;\n};\n\nfloat profitPerUnit(Item x) { return (float)x.profit / (float)x.weight; }\n\nint partition(Item arr[], int low, int high) {\n    Item pivot = arr[high];  // pivot\n    int i = (low - 1);       // Index of smaller element\n\n    for (int j = low; j < high; j++) {\n        // If current element is smaller than or\n        // equal to pivot\n        if (profitPerUnit(arr[j]) <= profitPerUnit(pivot)) {\n            i++;  // increment index of smaller element\n            Item temp = arr[i];\n            arr[i] = arr[j];\n            arr[j] = temp;\n        }\n    }\n    Item temp = arr[i + 1];\n    arr[i + 1] = arr[high];\n    arr[high] = temp;\n    return (i + 1);\n}\n\nvoid quickSort(Item arr[], int low, int high) {\n    if (low < high) {\n        int p = partition(arr, low, high);\n\n        quickSort(arr, low, p - 1);\n        quickSort(arr, p + 1, high);\n    }\n}\n\nint main() {\n    cout << \"\\nEnter the capacity of the knapsack : \";\n    float capacity;\n    cin >> capacity;\n    cout << \"\\n Enter the number of Items : \";\n    int n;\n    cin >> n;\n    Item *itemArray = new Item[n];\n    for (int i = 0; i < n; i++) {\n        cout << \"\\nEnter the weight and profit of item \" << i + 1 << \" : \";\n        cin >> itemArray[i].weight;\n        cin >> itemArray[i].profit;\n    }\n\n    quickSort(itemArray, 0, n - 1);\n\n    // show(itemArray, n);\n\n    float maxProfit = 0;\n    int i = n;\n    while (capacity > 0 && --i >= 0) {\n        if (capacity >= itemArray[i].weight) {\n            maxProfit += itemArray[i].profit;\n            capacity -= itemArray[i].weight;\n            cout << \"\\n\\t\" << itemArray[i].weight << \"\\t\"\n                 << itemArray[i].profit;\n        } else {\n            maxProfit += profitPerUnit(itemArray[i]) * capacity;\n            cout << \"\\n\\t\" << capacity << \"\\t\"\n                 << profitPerUnit(itemArray[i]) * capacity;\n            capacity = 0;\n            break;\n        }\n    }\n\n    cout << \"\\nMax Profit : \" << maxProfit;\n    delete[] itemArray;\n    return 0;\n}\n"
+ },
+ "line_coverage": 1.0,
+ "cases": [
+  {
+   "stdin": "0\n0\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nMax Profit : 0",
+   "origin": "model"
+  },
+  {
+   "stdin": "10.5\n1\n5 20\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \n\t5\t20\nMax Profit : 20",
+   "origin": "model"
+  },
+  {
+   "stdin": "7\n3\n10 60\n20 100\n5 40\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \nEnter the weight and profit of item 2 : \nEnter the weight and profit of item 3 : \n\t5\t40\n\t2\t12\nMax Profit : 52",
+   "origin": "model"
+  },
+  {
+   "stdin": "5\n3\n2 4\n4 8\n3 6\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \nEnter the weight and profit of item 2 : \nEnter the weight and profit of item 3 : \n\t3\t6\n\t2\t4\nMax Profit : 10",
+   "origin": "model"
+  },
+  {
+   "stdin": "10\n2\n0 100\n5 20\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \nEnter the weight and profit of item 2 : \n\t0\t100\n\t5\t20\nMax Profit : 120",
+   "origin": "model"
+  },
+  {
+   "stdin": "10\n3\n-2 10\n3 -9\n4 20\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \nEnter the weight and profit of item 2 : \nEnter the weight and profit of item 3 : \n\t4\t20\n\t3\t-9\n\t-2\t10\nMax Profit : 21",
+   "origin": "model"
+  },
+  {
+   "stdin": "500000\n3\n100000 500000\n200000 1200000\n300000 2100000\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \nEnter the weight and profit of item 2 : \nEnter the weight and profit of item 3 : \n\t300000\t2100000\n\t200000\t1200000\nMax Profit : 3.3e+06",
+   "origin": "model"
+  },
+  {
+   "stdin": "10\n2\n5 20\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \nEnter the weight and profit of item 2 : \n\t5\t20\n\t0\t0\nMax Profit : 20",
+   "origin": "model"
+  },
+  {
+   "stdin": "50\n3\n10 60\n20 100\n30 120\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \nEnter the weight and profit of item 2 : \nEnter the weight and profit of item 3 : \n\t10\t60\n\t20\t100\n\t20\t80\nMax Profit : 240",
+   "origin": "model"
+  },
+  {
+   "stdin": "10\n0\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nMax Profit : 0",
+   "origin": "model"
+  },
+  {
+   "stdin": "5.5\n1\n10 100\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \n\t5.5\t55\nMax Profit : 55",
+   "origin": "model"
+  },
+  {
+   "stdin": "15\n3\n5 10\n10 20\n3 6\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \nEnter the weight and profit of item 2 : \nEnter the weight and profit of item 3 : \n\t3\t6\n\t10\t20\n\t2\t4\nMax Profit : 30",
+   "origin": "model"
+  },
+  {
+   "stdin": "50\n2\n-10 5\n20 40\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \nEnter the weight and profit of item 2 : \n\t20\t40\n\t-10\t5\nMax Profit : 45",
+   "origin": "model"
+  },
+  {
+   "stdin": "10\n1\n0 100\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \n\t0\t100\nMax Profit : 100",
+   "origin": "model"
+  },
+  {
+   "stdin": "50\n3\n10 60\n20 100\né 120\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \nEnter the weight and profit of item 2 : \nEnter the weight and profit of item 3 : \n\t10\t60\n\t20\t100\n\t0\t0\nMax Profit : 160",
+   "origin": "model"
+  },
+  {
+   "stdin": "1000000\n3\n100000 200000\n500000 900000\n250000 400000\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \nEnter the weight and profit of item 2 : \nEnter the weight and profit of item 3 : \n\t100000\t200000\n\t500000\t900000\n\t250000\t400000\nMax Profit : 1.5e+06",
+   "origin": "model"
+  },
+  {
+   "stdin": "5\n3\n3 5\n2 3\n4 6\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \nEnter the weight and profit of item 2 : \nEnter the weight and profit of item 3 : \n\t3\t5\n\t2\t3\nMax Profit : 8",
+   "origin": "model"
+  },
+  {
+   "stdin": "0\n3\n1 10\n2 20\n3 30\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \nEnter the weight and profit of item 2 : \nEnter the weight and profit of item 3 : \nMax Profit : 0",
+   "origin": "model"
+  },
+  {
+   "stdin": "10.5\n0\n5 20\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nMax Profit : 0",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "50\n10\n-10 5\n20 40\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \nEnter the weight and profit of item 2 : \nEnter the weight and profit of item 3 : \nEnter the weight and profit of item 4 : \nEnter the weight and profit of item 5 : \nEnter the weight and profit of item 6 : \nEnter the weight and profit of item 7 : \nEnter the weight and profit of item 8 : \nEnter the weight and profit of item 9 : \nEnter the weight and profit of item 10 : \n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t20\t40\n\t-10\t5\n\t0\t0\nMax Profit : 45",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "50\n3\n10 60\n10 60\n20 100\n30 120\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \nEnter the weight and profit of item 2 : \nEnter the weight and profit of item 3 : \n\t10\t60\n\t10\t60\n\t20\t100\nMax Profit : 220",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "50\n3\n10 60\n30 120\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \nEnter the weight and profit of item 2 : \nEnter the weight and profit of item 3 : \n\t10\t60\n\t30\t120\n\t0\t0\nMax Profit : 180",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "10\n2\n5 20\n5 20\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \nEnter the weight and profit of item 2 : \n\t5\t20\n\t5\t20\nMax Profit : 40",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "0\n1 10\n2 20\n3 30\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \nMax Profit : 0",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "10\n100\n0 100\n5 20\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \nEnter the weight and profit of item 2 : \nEnter the weight and profit of item 3 : \nEnter the weight and profit of item 4 : \nEnter the weight and profit of item 5 : \nEnter the weight and profit of item 6 : \nEnter the weight and profit of item 7 : \nEnter the weight and profit of item 8 : \nEnter the weight and profit of item 9 : \nEnter the weight and profit of item 10 : \nEnter the weight and profit of item 11 : \nEnter the weight and profit of item 12 : \nEnter the weight and profit of item 13 : \nEnter the weight and profit of item 14 : \nEnter the weight and profit of item 15 : \nEnter the weight and profit of item 16 : \nEnter the weight and profit of item 17 : \nEnter the weight and profit of item 18 : \nEnter the weight and profit of item 19 : \nEnter the weight and profit of item 20 : \nEnter the weight and profit of item 21 : \nEnter the weight and profit of item 22 : \nEnter the weight and profit of item 23 : \nEnter the weight and profit of item 24 : \nEnter the weight and profit of item 25 : \nEnter the weight and profit of item 26 : \nEnter the weight and profit of item 27 : \nEnter the weight and profit of item 28 : \nEnter the weight and profit of item 29 : \nEnter the weight and profit of item 30 : \nEnter the weight and profit of item 31 : \nEnter the weight and profit of item 32 : \nEnter the weight and profit of item 33 : \nEnter the weight and profit of item 34 : \nEnter the weight and profit of item 35 : \nEnter the weight and profit of item 36 : \nEnter the weight and profit of item 37 : \nEnter the weight and profit of item 38 : \nEnter the weight and profit of item 39 : \nEnter the weight and profit of item 40 : \nEnter the weight and profit of item 41 : \nEnter the weight and profit of item 42 : \nEnter the weight and profit of item 43 : \nEnter the weight and profit of item 44 : \nEnter the weight and profit of item 45 : \nEnter the weight and profit of item 46 : \nEnter the weight and profit of item 47 : \nEnter the weight and profit of item 48 : \nEnter the weight and profit of item 49 : \nEnter the weight and profit of item 50 : \nEnter the weight and profit of item 51 : \nEnter the weight and profit of item 52 : \nEnter the weight and profit of item 53 : \nEnter the weight and profit of item 54 : \nEnter the weight and profit of item 55 : \nEnter the weight and profit of item 56 : \nEnter the weight and profit of item 57 : \nEnter the weight and profit of item 58 : \nEnter the weight and profit of item 59 : \nEnter the weight and profit of item 60 : \nEnter the weight and profit of item 61 : \nEnter the weight and profit of item 62 : \nEnter the weight and profit of item 63 : \nEnter the weight and profit of item 64 : \nEnter the weight and profit of item 65 : \nEnter the weight and profit of item 66 : \nEnter the weight and profit of item 67 : \nEnter the weight and profit of item 68 : \nEnter the weight and profit of item 69 : \nEnter the weight and profit of item 70 : \nEnter the weight and profit of item 71 : \nEnter the weight and profit of item 72 : \nEnter the weight and profit of item 73 : \nEnter the weight and profit of item 74 : \nEnter the weight and profit of item 75 : \nEnter the weight and profit of item 76 : \nEnter the weight and profit of item 77 : \nEnter the weight and profit of item 78 : \nEnter the weight and profit of item 79 : \nEnter the weight and profit of item 80 : \nEnter the weight and profit of item 81 : \nEnter the weight and profit of item 82 : \nEnter the weight and profit of item 83 : \nEnter the weight and profit of item 84 : \nEnter the weight and profit of item 85 : \nEnter the weight and profit of item 86 : \nEnter the weight and profit of item 87 : \nEnter the weight and profit of item 88 : \nEnter the weight and profit of item 89 : \nEnter the weight and profit of item 90 : \nEnter the weight and profit of item 91 : \nEnter the weight and profit of item 92 : \nEnter the weight and profit of item 93 : \nEnter the weight and profit of item 94 : \nEnter the weight and profit of item 95 : \nEnter the weight and profit of item 96 : \nEnter the weight and profit of item 97 : \nEnter the weight and profit of item 98 : \nEnter the weight and profit of item 99 : \nEnter the weight and profit of item 100 : \n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t0\n\t0\t100\n\t5\t20\n\t0\t0\nMax Profit : 120",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "5.5\n1.5\n10 100\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \n\t0\t0\nMax Profit : 0",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "10.5\n5 20\n1\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \nEnter the weight and profit of item 2 : \nEnter the weight and profit of item 3 : \nEnter the weight and profit of item 4 : \nEnter the weight and profit of item 5 : \n\t0\t0\n\t0\t0\n\t0\t0\n\t10.5\t0.525\nMax Profit : 0.525",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "0\n1\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \nMax Profit : 0",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "10\n0 100\n5 20\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nMax Profit : 0",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "500000\n3\n100000 500000\n200000 1200000\n300000 2100000\n300000 2100000\n",
+   "expected": "\nEnter the capacity of the knapsack : \n Enter the number of Items : \nEnter the weight and profit of item 1 : \nEnter the weight and profit of item 2 : \nEnter the weight and profit of item 3 : \n\t300000\t2100000\n\t200000\t1200000\nMax Profit : 3.3e+06",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "10\n-3\n",
+   "expected": "",
+   "exit": {
+    "code": 134,
+    "crash": "terminate called after throwing an instance of 'std::bad_array_new_length' what(): std::bad_array_new_length",
+    "no_output": true
+   },
+   "origin": "error exit"
+  }
+ ]
+}

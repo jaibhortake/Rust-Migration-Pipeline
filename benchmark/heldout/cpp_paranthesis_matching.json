@@ -1,0 +1,79 @@
+{
+ "name": "cpp_paranthesis_matching",
+ "files": {
+  "paranthesis_matching.cpp": "/**\n * @file\n * @brief Perform paranthesis matching. \\note Do not know the application of\n * this, however.\n * @note Implementation is C-type and does not utilize the C++ constructs\n * @todo implement as a C++ class\n */\n#include <iostream>\n#ifdef _MSC_VER\n#include <string>  // Visual Studio C requires this include\n#else\n#include <cstring>\n#endif\n\n/** check number */\n#define MAX 100\n\n//! @{-------------- stack --------------\n//! global stack\nchar stack[MAX];\n\n//! pointer to track stack index\nint stack_idx = -1;\n\n//! push byte to stack variable\nvoid push(char ch) { stack[++stack_idx] = ch; }\n\n//! pop a byte out of stack variable\nchar pop() { return stack[stack_idx--]; }\n\n//! @}-------------- end stack -----------\n\n/** return opening paranthesis corresponding to the close paranthesis\n * @param[in] ch closed paranthesis character\n */\nchar opening(char ch) {\n    switch (ch) {\n    case '}':\n        return '{';\n    case ']':\n        return '[';\n    case ')':\n        return '(';\n    case '>':\n        return '<';\n    }\n    return '\\0';\n}\n\nint main() {\n    std::string exp;\n    int valid = 1, i = 0;\n    std::cout << \"Enter The Expression : \";\n    std::cin >> exp;\n\n    while (valid == 1 && i < exp.length()) {\n        if (exp[i] == '(' || exp[i] == '{' || exp[i] == '[' || exp[i] == '<') {\n            push(exp[i]);\n        } else if (stack_idx >= 0 && stack[stack_idx] == opening(exp[i])) {\n            pop();\n        } else {\n            valid = 0;\n        }\n        i++;\n    }\n\n    // makes sure the stack is empty after processsing (above)\n    if (valid == 1 && stack_idx == -1) {\n        std::cout << \"\\nCorrect Expression\";\n    } else {\n        std::cout << \"\\nWrong Expression\";\n    }\n\n    return 0;\n}\n"
+ },
+ "line_coverage": 0.967,
+ "cases": [
+  {
+   "stdin": "()",
+   "expected": "Enter The Expression : \nCorrect Expression",
+   "origin": "model"
+  },
+  {
+   "stdin": "({[<>]})",
+   "expected": "Enter The Expression : \nCorrect Expression",
+   "origin": "model"
+  },
+  {
+   "stdin": "(]",
+   "expected": "Enter The Expression : \nWrong Expression",
+   "origin": "model"
+  },
+  {
+   "stdin": "())",
+   "expected": "Enter The Expression : \nWrong Expression",
+   "origin": "model"
+  },
+  {
+   "stdin": "({[",
+   "expected": "Enter The Expression : \nWrong Expression",
+   "origin": "model"
+  },
+  {
+   "stdin": "}",
+   "expected": "Enter The Expression : \nWrong Expression",
+   "origin": "model"
+  },
+  {
+   "stdin": "",
+   "expected": "Enter The Expression : \nCorrect Expression",
+   "origin": "model"
+  },
+  {
+   "stdin": "éß",
+   "expected": "Enter The Expression : \nWrong Expression",
+   "origin": "model"
+  },
+  {
+   "stdin": "()()()()()()()()()()()()()()()()()()()()",
+   "expected": "Enter The Expression : \nCorrect Expression",
+   "origin": "model"
+  },
+  {
+   "stdin": "( )",
+   "expected": "Enter The Expression : \nWrong Expression",
+   "origin": "model"
+  },
+  {
+   "stdin": "{(})",
+   "expected": "Enter The Expression : \nWrong Expression",
+   "origin": "model"
+  },
+  {
+   "stdin": "( ( )\n",
+   "expected": "Enter The Expression : \nWrong Expression",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "(\n",
+   "expected": "Enter The Expression : \nWrong Expression",
+   "origin": "random variation"
+  },
+  {
+   "stdin": ")\n",
+   "expected": "Enter The Expression : \nWrong Expression",
+   "origin": "random variation"
+  }
+ ]
+}

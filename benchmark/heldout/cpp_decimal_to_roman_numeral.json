@@ -1,0 +1,159 @@
+{
+ "name": "cpp_decimal_to_roman_numeral",
+ "files": {
+  "decimal_to_roman_numeral.cpp": "/**\n * @file\n * @brief This Programme Converts a given decimal number in the range [0,4000)\n * to both Lower case and Upper case Roman Numeral\n */\n\n#include <cmath>\n#include <cstdio>\n#include <cstring>\n#include <iostream>\n\n/** This functions fills a string with character c, n times and returns it\n * @note This can probably be replace by `memcpy` function.\n */\nstd::string fill(char c, int n) {\n    std::string s = \"\";\n    while (n--) s += c;\n    return s;\n}\n\n/** to convert to lowercase Roman Numeral\n * the function works recursively\n */\nstd::string tolowerRoman(int n) {\n    if (n < 4)\n        return fill('i', n);\n    if (n < 6)\n        return fill('i', 5 - n) + \"v\";\n    if (n < 9)\n        return std::string(\"v\") + fill('i', n - 5);\n    if (n < 11)\n        return fill('i', 10 - n) + \"x\";\n    if (n < 40)\n        return fill('x', n / 10) + tolowerRoman(n % 10);\n    if (n < 60)\n        return fill('x', 5 - n / 10) + 'l' + tolowerRoman(n % 10);\n    if (n < 90)\n        return std::string(\"l\") + fill('x', n / 10 - 5) + tolowerRoman(n % 10);\n    if (n < 110)\n        return fill('x', 10 - n / 10) + \"c\" + tolowerRoman(n % 10);\n    if (n < 400)\n        return fill('c', n / 100) + tolowerRoman(n % 100);\n    if (n < 600)\n        return fill('c', 5 - n / 100) + 'd' + tolowerRoman(n % 100);\n    if (n < 900)\n        return std::string(\"d\") + fill('c', n / 100 - 5) +\n               tolowerRoman(n % 100);\n    if (n < 1100)\n        return fill('c', 10 - n / 100) + \"m\" + tolowerRoman(n % 100);\n    if (n < 4000)\n        return fill('m', n / 1000) + tolowerRoman(n % 1000);\n    return \"?\";\n}\n\n/** to convert to uppercase Roman Numeral\n * the function works recursively\n */\nstd::string toupperRoman(int n) {\n    if (n < 4)\n        return fill('I', n);\n    if (n < 6)\n        return fill('I', 5 - n) + \"V\";\n    if (n < 9)\n        return std::string(\"V\") + fill('I', n - 5);\n    if (n < 11)\n        return fill('I', 10 - n) + \"X\";\n    if (n < 40)\n        return fill('X', n / 10) + toupperRoman(n % 10);\n    if (n < 60)\n        return fill('X', 5 - n / 10) + 'L' + toupperRoman(n % 10);\n    if (n < 90)\n        return std::string(\"L\") + fill('X', n / 10 - 5) + toupperRoman(n % 10);\n    if (n < 110)\n        return fill('X', 10 - n / 10) + \"C\" + toupperRoman(n % 10);\n    if (n < 400)\n        return fill('C', n / 100) + toupperRoman(n % 100);\n    if (n < 600)\n        return fill('C', 5 - n / 100) + 'D' + toupperRoman(n % 100);\n    if (n < 900)\n        return std::string(\"D\") + fill('C', n / 100 - 5) +\n               toupperRoman(n % 100);\n    if (n < 1100)\n        return fill('C', 10 - n / 100) + \"M\" + toupperRoman(n % 100);\n    if (n < 4000)\n        return fill('M', n / 1000) + toupperRoman(n % 1000);\n    return \"?\";\n}\n\n/** main function */\nint main() {\n    int n;\n    std::cout << \"\\t\\tRoman numbers converter\\n\\n\";\n    std::cout << \"Type in decimal number between 0 up to 4000 (exclusive): \";\n    std::cin >> n;\n    std::cout << n << \" in Upper Roman Numerals is \" << toupperRoman(n) << \"\\n\";\n    std::cout << n << \" in Lower Roman Numerals is \" << tolowerRoman(n) << \"\\n\";\n    return 0;\n}\n"
+ },
+ "line_coverage": 0.843,
+ "cases": [
+  {
+   "stdin": "0\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 0 in Upper Roman Numerals is \n0 in Lower Roman Numerals is \n",
+   "origin": "model"
+  },
+  {
+   "stdin": "é\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 0 in Upper Roman Numerals is \n0 in Lower Roman Numerals is \n",
+   "origin": "model"
+  },
+  {
+   "stdin": "4\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 4 in Upper Roman Numerals is IV\n4 in Lower Roman Numerals is iv\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "9\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 9 in Upper Roman Numerals is IX\n9 in Lower Roman Numerals is ix\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "44\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 44 in Upper Roman Numerals is XLIV\n44 in Lower Roman Numerals is xliv\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "90\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 90 in Upper Roman Numerals is XC\n90 in Lower Roman Numerals is xc\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "400\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 400 in Upper Roman Numerals is CD\n400 in Lower Roman Numerals is cd\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "3999\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 3999 in Upper Roman Numerals is MMMCMXCIX\n3999 in Lower Roman Numerals is mmmcmxcix\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "0042\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 42 in Upper Roman Numerals is XLII\n42 in Lower Roman Numerals is xlii\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "4000\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 4000 in Upper Roman Numerals is ?\n4000 in Lower Roman Numerals is ?\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "40\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 40 in Upper Roman Numerals is XL\n40 in Lower Roman Numerals is xl\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "3.14\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 3 in Upper Roman Numerals is III\n3 in Lower Roman Numerals is iii\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "0009\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 9 in Upper Roman Numerals is IX\n9 in Lower Roman Numerals is ix\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "+44\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 44 in Upper Roman Numerals is XLIV\n44 in Lower Roman Numerals is xliv\n",
+   "origin": "model"
+  },
+  {
+   "stdin": "abc\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 0 in Upper Roman Numerals is \n0 in Lower Roman Numerals is \n",
+   "origin": "model"
+  },
+  {
+   "stdin": "10\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 10 in Upper Roman Numerals is X\n10 in Lower Roman Numerals is x\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "+22\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 22 in Upper Roman Numerals is XXII\n22 in Lower Roman Numerals is xxii\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "40.5\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 40 in Upper Roman Numerals is XL\n40 in Lower Roman Numerals is xl\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "100\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 100 in Upper Roman Numerals is C\n100 in Lower Roman Numerals is c\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "+100\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 100 in Upper Roman Numerals is C\n100 in Lower Roman Numerals is c\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "40001\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 40001 in Upper Roman Numerals is ?\n40001 in Lower Roman Numerals is ?\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "1\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 1 in Upper Roman Numerals is I\n1 in Lower Roman Numerals is i\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2000\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 2000 in Upper Roman Numerals is MM\n2000 in Lower Roman Numerals is mm\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "9.5\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 9 in Upper Roman Numerals is IX\n9 in Lower Roman Numerals is ix\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "21\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 21 in Upper Roman Numerals is XXI\n21 in Lower Roman Numerals is xxi\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "2\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 2 in Upper Roman Numerals is II\n2 in Lower Roman Numerals is ii\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "+0\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 0 in Upper Roman Numerals is \n0 in Lower Roman Numerals is \n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "0.5\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 0 in Upper Roman Numerals is \n0 in Lower Roman Numerals is \n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "3.-14\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 3 in Upper Roman Numerals is III\n3 in Lower Roman Numerals is iii\n",
+   "origin": "random variation"
+  },
+  {
+   "stdin": "3999.5\n",
+   "expected": "\t\tRoman numbers converter\n\nType in decimal number between 0 up to 4000 (exclusive): 3999 in Upper Roman Numerals is MMMCMXCIX\n3999 in Lower Roman Numerals is mmmcmxcix\n",
+   "origin": "random variation"
+  }
+ ]
+}
