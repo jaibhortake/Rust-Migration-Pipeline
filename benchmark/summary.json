@@ -3,29 +3,29 @@
  "models": {
   "gpt-5-mini-medium": {
    "full": {
-    "runs": 6,
+    "runs": 28,
     "repeats": 1,
-    "correct": 4,
-    "share": 0.6666666666666666,
+    "correct": 22,
+    "share": 0.7857142857142857,
     "ci95": [
-     0.2999883213415286,
-     0.903230667440783
+     0.6046105292072612,
+     0.8978767829881058
     ],
-    "correct_loose": 4,
-    "correct_normal": 4,
-    "compiles": 6,
-    "test_pass_rate": 0.9833333333333334,
-    "claims": 5,
-    "wrong_claims": 2,
-    "high_confidence": 2,
-    "wrong_high_confidence": 0,
-    "quality": 93.5,
-    "seconds": 373.34999999999997,
-    "calls": 6.166666666666667,
-    "planted": 97,
-    "caught_first": 50,
-    "caught": 57,
-    "real_bugs": 1,
+    "correct_loose": 22,
+    "correct_normal": 23,
+    "compiles": 28,
+    "test_pass_rate": 0.9900441994979811,
+    "claims": 25,
+    "wrong_claims": 6,
+    "high_confidence": 11,
+    "wrong_high_confidence": 2,
+    "quality": 91.03571428571429,
+    "seconds": 425.39285714285717,
+    "calls": 7.142857142857143,
+    "planted": 507,
+    "caught_first": 295,
+    "caught": 341,
+    "real_bugs": 8,
     "only_full": 0,
     "only_this": 0,
     "p": 1.0
@@ -54,9 +54,9 @@
     "caught_first": 62,
     "caught": 80,
     "real_bugs": 4,
-    "only_full": 2,
+    "only_full": 3,
     "only_this": 0,
-    "p": 0.5
+    "p": 0.25
    },
    "oneshot": {
     "runs": 60,
@@ -82,9 +82,9 @@
     "caught_first": 0,
     "caught": 0,
     "real_bugs": 0,
-    "only_full": 2,
-    "only_this": 0,
-    "p": 0.5
+    "only_full": 13,
+    "only_this": 1,
+    "p": 0.0018310546875
    },
    "compile-loop": {
     "runs": 60,
@@ -110,9 +110,9 @@
     "caught_first": 0,
     "caught": 0,
     "real_bugs": 0,
-    "only_full": 2,
-    "only_this": 0,
-    "p": 0.5
+    "only_full": 12,
+    "only_this": 1,
+    "p": 0.00341796875
    }
   },
   "no-model": {
@@ -159,6 +159,9 @@
      "compile-loop": [
       25,
       20
+     ],
+     "full": [
+      29
      ],
      "oneshot": [
       25,
@@ -220,6 +223,9 @@
       13,
       20
      ],
+     "full": [
+      31
+     ],
      "oneshot": [
       0,
       13
@@ -237,6 +243,9 @@
      "compile-loop": [
       20,
       20
+     ],
+     "full": [
+      31
      ],
      "oneshot": [
       20,
@@ -313,6 +322,9 @@
       23,
       23
      ],
+     "full": [
+      31
+     ],
      "oneshot": [
       0,
       23
@@ -349,6 +361,9 @@
       25,
       0
      ],
+     "full": [
+      31
+     ],
      "oneshot": [
       0,
       0
@@ -362,6 +377,9 @@
     "gpt-5-mini-medium": {
      "compile-loop": [
       22,
+      30
+     ],
+     "full": [
       30
      ],
      "oneshot": [
@@ -379,6 +397,9 @@
       25,
       25
      ],
+     "full": [
+      27
+     ],
      "oneshot": [
       24,
       25
@@ -393,6 +414,9 @@
      "compile-loop": [
       32,
       32
+     ],
+     "full": [
+      34
      ],
      "oneshot": [
       34,
@@ -412,6 +436,9 @@
     "gpt-5-mini-medium": {
      "compile-loop": [
       33,
+      33
+     ],
+     "full": [
       33
      ],
      "oneshot": [
@@ -434,6 +461,9 @@
       32,
       32
      ],
+     "full": [
+      32
+     ],
      "oneshot": [
       32,
       32
@@ -454,6 +484,9 @@
       35,
       31
      ],
+     "full": [
+      32
+     ],
      "oneshot": [
       35,
       31
@@ -472,6 +505,9 @@
     "gpt-5-mini-medium": {
      "compile-loop": [
       32,
+      32
+     ],
+     "full": [
       32
      ],
      "oneshot": [
@@ -494,6 +530,9 @@
       3,
       32
      ],
+     "full": [
+      32
+     ],
      "oneshot": [
       2,
       32
@@ -512,6 +551,9 @@
     "gpt-5-mini-medium": {
      "compile-loop": [
       0,
+      32
+     ],
+     "full": [
       32
      ],
      "oneshot": [
@@ -534,6 +576,9 @@
       31,
       31
      ],
+     "full": [
+      31
+     ],
      "oneshot": [
       31,
       31
@@ -554,6 +599,9 @@
       0,
       4
      ],
+     "full": [
+      33
+     ],
      "oneshot": [
       5,
       0
@@ -572,6 +620,9 @@
     "gpt-5-mini-medium": {
      "compile-loop": [
       32,
+      32
+     ],
+     "full": [
       32
      ],
      "oneshot": [
@@ -594,6 +645,9 @@
       33,
       13
      ],
+     "full": [
+      33
+     ],
      "oneshot": [
       33,
       13
@@ -613,6 +667,9 @@
      "compile-loop": [
       38,
       34
+     ],
+     "full": [
+      38
      ],
      "oneshot": [
       34,
@@ -634,6 +691,9 @@
       32,
       32
      ],
+     "full": [
+      33
+     ],
      "oneshot": [
       11,
       32
@@ -654,6 +714,9 @@
       26,
       26
      ],
+     "full": [
+      31
+     ],
      "oneshot": [
       26,
       26
@@ -672,6 +735,9 @@
     "gpt-5-mini-medium": {
      "compile-loop": [
       34,
+      34
+     ],
+     "full": [
       34
      ],
      "oneshot": [

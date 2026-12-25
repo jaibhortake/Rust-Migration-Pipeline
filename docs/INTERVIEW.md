@@ -42,9 +42,13 @@ are blind there. We ask for inputs that would expose the change and run the orig
 It would make the same mistake twice. Everything that decides right or wrong is a program: the original, the compiler, the comparison.
 
 **What did your benchmark teach you?**
-The most useful result was a bad one. In the first runs our pipeline was no better than a simple "translate, then fix compiler errors" loop.
+The most useful result was a bad one. In the first run (3 of 8 programs right) our pipeline was no better than a simple "translate, then fix compiler errors" loop.
 Reading the failures showed why. When asked for one function, the model returned the whole file and guessed parts it had not been shown, and we
 accepted them. We now discard those, translate small files whole, and added the `cin` and float-output traps. The figures from before the fix are kept in the report.
+
+**So how good is it now?**
+22 of 28 programs were completely correct, against 9 to 11 of the same 28 for a plain AI request or a loop with compiler errors (gpt-5-mini). But 6 of 25
+"equivalent" verdicts were wrong on tests the tool had not seen, usually in one rare input. So it is strong evidence plus a review, not a replacement for one.
 
 **How did you keep the benchmark fair?**
 The tests used for scoring were recorded beforehand and no method sees them. The simple methods got a prompt that asks for exact output, and the same
@@ -52,7 +56,7 @@ crates. We report a second score that ignores white space. Because we fixed defe
 afterwards and are reported separately.
 
 **What are the weaknesses?**
-Small programs, one model, few repeats, wide intervals. The scoring tests come from the same model family as the translations. Network, GUI,
+Small programs, one model, one run of the full tool, no measurement yet of what each part contributes. The scoring tests come from the same model family as the translations. Network, GUI,
 threads, time and randomness are not supported.
 
 **How do you run untrusted code safely?**

@@ -56,16 +56,20 @@ as correct only when every test matches, including spaces, line breaks and error
 | AI, one request (2 repeats) | 22 of 60 runs (37%) | 51 of 60 | 72% | 35 s |
 | AI + compiler errors fed back (2 repeats) | 22 of 60 runs (37%) | 60 of 60 | 80% | 36 s |
 | py2many, rule-based, Python only | 0 of 17 | 0 of 17 | 0% | 1 s |
-| **This tool** (**interim: 6 programs finished**) | **4 of 6** | 6 of 6 | 98% | about 6 min |
+| **This tool** (1 run, 28 of the 30 programs) | **22 of 28 (79%)** | 28 of 28 | 99% | 7 min |
 
-On those same 6 programs, the two AI methods got 1 or 2 right per repeat.
+On those same 28 programs the AI methods got 9 to 11 right per repeat. The difference is statistically significant (exact McNemar test, p < 0.01).
 
-**Read this with care.** The figures for this tool are interim: 6 programs are too few to prove an advantage (p = 0.50), and they are the ones that
-finished first. Two of its five "equivalent" verdicts were wrong on the held-out tests; both were rated medium confidence. It takes about
-ten times as long as a single request. Switching off single parts (ablation) and other models are supported by the script but have not been measured.
+**What it does not show**
 
-The benchmark already paid off. The first version of this tool got 3 of 8 programs right, because it accepted code the model had guessed. That is
-fixed. Those 24 programs are therefore no longer unseen, and six fresh ones were added to be reported separately.
+- **"Equivalent" is not a guarantee.** 6 of 25 such verdicts were wrong on the held-out tests, mostly by one to three tests out of about 30. Of the
+  11 with *high* confidence, 2 were wrong. In 3 other cases the tool reported "partial" although every held-out test passed.
+- **Some tuning.** The first version got 3 of 8 programs right, because it accepted code the model had guessed. That was found on 24 of these programs
+  and fixed, so they are no longer unseen. On the six programs added afterwards the tool got 5 right; the AI methods got 9 of 24 runs.
+- **Its tests have gaps.** They caught 67% of the planted bugs. The planted bugs did expose a real translation error 8 times.
+- **It is slow**: about twelve times as long as one request, and seven model calls instead of one.
+- **Not measured**: the two library programs (the run was stopped before them), repeats of this tool, other models, and what each single part
+  contributes. The script supports all of these.
 
 Details: [benchmark/RESULTS.md](benchmark/RESULTS.md), method and limits: [benchmark/README.md](benchmark/README.md). To complete the run:
 `uv run python -m scripts.benchmark run full --jobs 3`, then `... report` (finished programs are skipped).

@@ -397,7 +397,7 @@ def report() -> None:
             b, c = sum(correct(full[n]) and not correct(first[n]) for n in both), sum(correct(first[n]) and not correct(full[n]) for n in both)
             s |= {"only_full": b, "only_this": c, "p": mcnemar(b, c)}
             result["models"][model][config] = s
-            p = "" if config == "full" or not both else f"{s['p']:.2f} ({b}:{c})"
+            p = "" if config == "full" or not both else f"{s['p']:.3f} ({b}:{c})"
             wrong = f"{s['wrong_claims']}/{s['claims']}" if config not in SIMPLE else "–"
             md.append(
                 f"| {config} | **{s['correct']}/{s['runs']}** ({pct(s['share'])}) | {pct(s['ci95'][0])}–{pct(s['ci95'][1])} | {s['correct_loose']}/{s['runs']} | {s['correct_normal']}/{s['runs']} | "
