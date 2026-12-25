@@ -274,3 +274,53 @@ def test_markers_in_front_of_a_struct_or_impl_are_not_functions():
     text, replaced, unknown = replace_marked(skeleton, done[done.index("// @fn Big.new\nimpl") :])
     assert (text, sorted(replaced), unknown) == (done, ["Big.new", "Big.operator+"], []) and todo_count(text) == 0
     assert "@fn" not in strip_markers(text + "// @fn Literal (no methods)\n") and "/// Makes one." in strip_markers(text)
+
+
+def test_how_a_run_ended_is_classified_and_compared():
+    from app.pipeline.runner import judge
+    from app.sandbox import RunResult
+    from app.verify.exits import exit_of, signature, without_names
+
+    trace = "Traceback (most recent call last):\n  File\nValueError: bad 'x'\n"
+    assert exit_of("python", RunResult(0, "", "warning")) == {}
+    assert exit_of("python", RunResult(1, "", trace))["crash"] == "ValueError: bad 'x'"
+    assert exit_of("cpp", RunResult(2, "", "usage")) == {"code": 2, "stderr": "usage"}
+    assert exit_of("cpp", RunResult(139, "", "")) is None and exit_of("cpp", RunResult(124, "", "", timed_out=True)) is None
+    assert "crash" in exit_of("cpp", RunResult(134, "", "terminate called after throwing"))
+    assert signature({"code": 1, "stderr": "bad 'x' 3"}) == signature({"code": 1, "stderr": "bad 'yy' 77"})
+    assert without_names("usage: /w/orig/main.py N\nmain.py: xmain.py", ["/w/orig/main.py", "main.py"]) == "usage: <program> N\n<program>: xmain.py"
+
+    chosen = {"stdin": "", "expected": "a", "exit": {"code": 2, "stderr": "bad 1"}}
+    assert judge(chosen, RunResult(2, "a", "bad 1\n")) == "whitespace"
+    for r in (RunResult(0, "a", "bad 1"), RunResult(1, "a", "bad 1"), RunResult(2, "a", "bad 2"), RunResult(2, "b", "bad 1")):
+        assert judge(chosen, r) == "diff"
+    crash = {"stdin": "", "expected": "a", "exit": {"code": 1, "crash": "ValueError"}}
+    assert judge(crash, RunResult(101, "a", "panicked")) == "exact" and judge(crash, RunResult(0, "a", "")) == "diff"
+    assert judge({"stdin": "", "expected": "a"}, RunResult(101, "a", "")) == "diff"
+
+
+def test_bugs_are_planted_in_code_only():
+    from app.verify.mutants import plant
+
+    src = """use std::io;
+fn f(w: &[String]) -> usize {
+    let s = "a + b < 3"; // x + 4
+    let n = w.iter().max_by_key(|x| x.len()).unwrap().chars().count();
+    if n > 3 && s.is_empty() { return n + 1; }
+    let c = '+';
+    n
+}
+"""
+    found = plant({"src/main.rs": src})
+    assert {m.line for m in found} == {4, 5} and found[0].kind in ("characters / bytes", "first / last of equals")
+    assert all(m.apply(src) != src and m.now in m.apply(src) for m in found)
+
+
+def test_valid_cpp_that_the_parser_does_not_know_is_not_refused():
+    from app.analysis.assess import analyze
+    from app.analysis.project import build_project
+
+    src = "#include <iostream>\nint main() {\n    double **a = new double *[3], **b = new double *[2];\n    std::cout << (a != b);\n}\n"
+    s = analyze(build_project({"m.cpp": src}))[0]["summary"]
+    assert s["blockers"] == [] and "line 3" in s["warnings"][0]
+    assert analyze(build_project({"m.py": "def f(:\n    return 1\nprint(f())\n"}))[0]["summary"]["blockers"]

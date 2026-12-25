@@ -48,7 +48,9 @@ from app.sandbox import RunResult, Sandbox, SandboxError, make_sandbox
 from app.verify import cases as tc
 from app.verify.conformance import review
 from app.verify.coverage import Coverage, parse_coveragepy_json, parse_gcov_json
+from app.verify.exits import describe, exit_of, signature, without_names
 from app.verify.fuzz import hazard_hints
+from app.verify.mutants import Mutant, plant
 from app.verify.quality import parse_clippy, score
 from app.verify.rustfix import apply_compiler_suggestions, apply_known_rewrites, parse_messages
 
@@ -129,14 +131,26 @@ def compare(expected: str, actual: str) -> str:
     return "numeric"
 
 
+MAX_ERROR_CASES = 8
+MAX_ADDED_CASES = 12  # tests added for planted bugs
+MUTANT_TIMEOUT_S = 5  # a planted bug often loops for ever
 _VERDICTS = ["exact", "whitespace", "numeric", "diff"]
 
 
 def judge(case: dict, r: RunResult) -> str:
-    """Verdict of one run against the recorded behaviour: stdout and, for programs that write files, every file."""
-    if not r.ok or r.truncated:
+    """Verdict of one run against the recorded behaviour: how it ended, stdout and, for programs that write files, every file."""
+    if r.timed_out or r.truncated:
         return "diff"
+    end = case.get("exit")
+    if (end is None) != (r.returncode == 0):
+        return "diff"
+    if end and end.get("no_output"):  # abort() discards buffered output, so what was printed before is not known
+        return "exact"
     verdicts = [compare(case["expected"], r.stdout)]
+    if end and "stderr" in end:
+        if end["code"] != r.returncode:
+            return "diff"
+        verdicts.append(compare(end["stderr"], r.stderr))
     want = case.get("expected_files")
     if want is not None:
         if set(want) != set(r.files):
@@ -222,7 +236,9 @@ class Migration:
         self.cases: list[dict] = []  # see app/verify/cases.py
         self.total_cov = Coverage()
         self.flaky = 0
-        self.rejected = 0  # inputs on which the original exits with an error; they are not compared
+        self.rejected = 0  # inputs on which the original hangs, is killed or floods its output; they are not compared
+        self.error_cases: list[dict] = []  # collected while generating tests, then part of `cases`
+        self.mutation: dict | None = None  # see plant_bugs
         self.no_input = False
         self.rust: dict[str, str] = {}  # "src/x.rs" -> code
         self.cargo_lock_file = ""
@@ -290,14 +306,24 @@ class Migration:
             return [f"{self.sb.root}/orig/plain_bin"]
         return ["python3", f"{self.sb.root}/orig/{self.entry_files[0]}"]
 
-    async def run_case(self, cmd: list[str], case: dict) -> RunResult:
+    @property
+    def program_names(self) -> list[str]:
+        root = f"{self.sb.root}/orig"
+        script = [self.entry_files[0]] if self.project.language == "python" else []
+        paths = [f"{root}/{n}" for n in (*script, "plain_bin", "cov_bin", "ub_bin")] + [self.sb.rust_exe()]
+        return [*paths, *{p.split("/")[-1] for p in paths}]
+
+    async def run_case(self, cmd: list[str], case: dict, timeout: float | None = None) -> RunResult:
         """Run a program on a case in a directory of its own. For programs that use files the directory holds the case's
         input files, and what is in it afterwards is part of the result."""
         argv = [*cmd, *case.get("args", [])]
         if not self.uses_files and not case.get("files"):
-            return await self.sb.run(argv, "run", case["stdin"])
+            r = await self.sb.run(argv, "run", case["stdin"], timeout=timeout)
+            r.stderr = without_names(r.stderr, self.program_names) if r.returncode else r.stderr
+            return r
         await self.sb.write_files("run", case.get("files", {}), clean=True)
-        r = await self.sb.run(argv, "run", case["stdin"])
+        r = await self.sb.run(argv, "run", case["stdin"], timeout=timeout)
+        r.stderr = without_names(r.stderr, self.program_names) if r.returncode else r.stderr
         r.files, complete = await self.sb.read_tree("run")
         r.truncated = r.truncated or not complete
         return r
@@ -484,7 +510,7 @@ class Migration:
                 return await self.run_case(self.original_cmd(), case), None
             await self.clear_gcda()
             r = await self.run_case([f"{self.sb.root}/orig/cov_bin"], case)
-            return (r, await self.gcov(self.objs)) if r.ok else (r, None)
+            return (r, await self.gcov(self.objs)) if not r.timed_out and r.returncode < 124 else (r, None)
         if not coverage:
             # Different string hashes per run expose output that depends on set order.
             return await self.run_case(["env", f"PYTHONHASHSEED={hash_seed}", *self.original_cmd()], case), None
@@ -492,7 +518,7 @@ class Migration:
         # --source counts files that were never imported, too; without it they would vanish from the coverage figure
         cmd = ["python3", "-m", "coverage", "run", "--branch", f"--source={self.sb.root}/orig", f"--data-file={data}", *self.original_cmd()[1:]]
         r = await self.run_case(["env", "PYTHONHASHSEED=0", *cmd], case)
-        return (r, await self.coverage_py(data)) if r.ok else (r, None)
+        return (r, await self.coverage_py(data)) if not r.timed_out and r.returncode < 124 else (r, None)
 
     # ---- stage 2: coverage-guided differential test generation
     def _source_listing(self, mark: dict[str, list[int]] | None = None) -> str:
@@ -516,7 +542,12 @@ class Migration:
         self.seen.add(tc.key(case))
         runs[0] += 1
         r, cov = await self.run_original(case, coverage=True)
-        if not r.ok or r.truncated:
+        end = exit_of(self.project.language, r)
+        if end:
+            self.last_reject = r.stderr.strip()[-600:]
+            self._keep_error_case(case, r, end, cov)
+            return False
+        if end is None:
             self.rejected += 1
             self.last_reject = "timed out" if r.timed_out else "printed too much" if r.truncated else r.stderr.strip()[-600:]
             return False
@@ -524,11 +555,28 @@ class Migration:
             return False
         if cov is not None:
             self.total_cov.merge(cov)
-        recorded = {**tc.inputs(case), "expected": r.stdout, "origin": origin}
-        if self.uses_files:
-            recorded["expected_files"] = r.files
-        self.cases.append(recorded)
+        self.cases.append({**tc.inputs(case), **self._observed(r, None), "origin": origin})
         return True
+
+    def _keep_error_case(self, case: dict, r: RunResult, end: dict, cov: Coverage | None) -> None:
+        """One input per way of failing is enough, plus any that reaches code no other test reached."""
+        known = {signature(c["exit"]) for c in self.error_cases}
+        if len(self.error_cases) >= MAX_ERROR_CASES or (signature(end) in known and not (cov and cov.adds_to(self.total_cov))):
+            return
+        if cov is not None:
+            self.total_cov.merge(cov)
+        self.error_cases.append({**tc.inputs(case), **self._observed(r, end), "origin": "error exit"})
+
+    def _observed(self, r: RunResult, end: dict | None) -> dict:
+        """What a run showed, in the form a case stores it."""
+        seen: dict = {"expected": r.stdout}
+        if end and "crash" in end and self.project.language == "cpp":
+            return {"expected": "", "exit": {**end, "no_output": True}}
+        if end:
+            seen["exit"] = end
+        if self.uses_files:
+            seen["expected_files"] = r.files
+        return seen
 
     async def _tests_failed(self, message: str, detail: str = "") -> bool:
         await self.emit("tests", "failed", {"errors": detail or message})
@@ -615,6 +663,7 @@ class Migration:
         """Determinism check and reference outputs from the uninstrumented (optimised) original."""
         kept = []
         self.orig_seconds = 0.0
+        self.cases += [c for c in self.error_cases if c not in self.cases]
         for c in self.cases:
             r, _ = await self.run_original(c, hash_seed=1)
             stable = judge(c, r) in ("exact", "whitespace")
@@ -630,12 +679,12 @@ class Migration:
                 continue
             kept.append(c)
         self.cases = kept
-        if not kept and self.ub_cases:
+        if self.ub_cases and all(c.get("exit") for c in kept):
             return await self._tests_failed(
                 "the original program has undefined behaviour on every test input",
                 f"the original has undefined behaviour on every input: {self.ub_cases[0]['report']}",
             )
-        if not kept:
+        if all(c.get("exit") for c in kept):
             return await self._tests_failed("the original program's output is not deterministic")
         if not any(norm(c["expected"]) or c.get("expected_files", {}) != c.get("files", {}) for c in kept):
             return await self._tests_failed(
@@ -648,6 +697,7 @@ class Migration:
     def _tests_summary(self) -> dict:
         return {
             "count": len(self.cases),
+            "error_exits": sum("exit" in c for c in self.cases),
             "line_coverage": round(self.total_cov.line_rate, 3),
             "branch_coverage": None if self.total_cov.branch_rate is None else round(self.total_cov.branch_rate, 3),
             "flaky_dropped": self.flaky,
@@ -1074,7 +1124,8 @@ class Migration:
                 self.failures.append(
                     {
                         "stdin": tc.show(c),
-                        "expected": tc.show_output(c["expected"], c.get("expected_files"), rr.files if "expected_files" in c else None),
+                        "expected": tc.show_output(c["expected"], c.get("expected_files"), rr.files if "expected_files" in c else None)
+                        + describe(c.get("exit")),
                         "actual": self._actual(rr, c),
                     }
                 )
@@ -1086,7 +1137,7 @@ class Migration:
             return "(timed out)"
         if rr.truncated:
             return "(more output than the limit)"
-        exit_note = f"\n[exit {rr.returncode}] {rr.stderr[-300:]}" if rr.returncode else ""
+        exit_note = f"\n[exit {rr.returncode}] {rr.stderr[-300:]}" if rr.returncode else "\n[exit status 0]" if c.get("exit") else ""
         return tc.show_output(rr.stdout, rr.files or None, c.get("expected_files")) + exit_note
 
     async def verify(self) -> bool:
@@ -1163,25 +1214,23 @@ class Migration:
 
         async def still_fails(c: dict) -> bool:
             o, _ = await self.run_original(c)
-            if not o.ok or o.truncated or await self.check_ub(c):  # never shrink into undefined behaviour
+            end = exit_of(self.project.language, o)
+            if end is None or bool(end) != bool(failing.get("exit")) or await self.check_ub(c):  # never shrink into undefined behaviour
                 return False
-            return judge(self._reference(o), await self.run_rust(c)) == "diff"
+            return judge(self._observed(o, end), await self.run_rust(c)) == "diff"
 
         small = tc.inputs(failing) if settings.off("minimize") else await tc.minimize_case(failing, still_fails, budget=30)
         o, _ = await self.run_original(small)
         rr = await self.run_rust(small)
-        ref = self._reference(o)
+        ref = self._observed(o, exit_of(self.project.language, o))
         self.failures[0]["minimized"] = tc.show(small)
         hints = "\n".join(f"Hint: {r['title']}: {r['strategy']}" for r in self.assessment.get("risks", []) if r["severity"] != "low")[:2000]
         return prompts.FIX_MISMATCH.format(
             stdin=tc.show(small),
-            expected=tc.show_output(o.stdout, ref.get("expected_files"), rr.files if self.uses_files else None),
+            expected=tc.show_output(o.stdout, ref.get("expected_files"), rr.files if self.uses_files else None) + describe(ref.get("exit")),
             actual=self._actual(rr, ref),
             hints=hints,
         )
-
-    def _reference(self, o: RunResult) -> dict:
-        return {"expected": o.stdout, **({"expected_files": o.files} if self.uses_files else {})}
 
     # ---- stage 5: quality, refinement gated by the tests
     async def clippy(self) -> list[dict]:
@@ -1234,6 +1283,113 @@ class Migration:
         await self.emit("quality", "ok", {"score": q["score"], "clippy": q["clippy_warnings"]})
         return q
 
+    # ---- stage 6: planted bugs measure the tests and point at what they miss
+    async def _reference_case(self, case: dict, origin: str) -> dict | None:
+        """The case with what the original does on it, or None when it cannot serve as a reference."""
+        o, _ = await self.run_original(case, hash_seed=1)
+        end = exit_of(self.project.language, o)
+        if end is None:
+            return None
+        recorded = {**tc.inputs(case), **self._observed(o, end), "origin": origin}
+        again, _ = await self.run_original(case, hash_seed=2)
+        return None if judge(recorded, again) not in ("exact", "whitespace") or await self.check_ub(case) else recorded
+
+    async def plant_bugs(self) -> bool:
+        """Returns False when a new test exposed a real bug in the translation; the test is then part of `cases`."""
+        await self.emit("mutants", "running", {"phase": "planting bugs"})
+        found_before = (self.mutation or {}).get("real_bugs", 0)
+        kept_dir, original = f"{self.sb.target_dir}/planted", dict(self.rust)
+        await self.sb.run(["mkdir", "-p", kept_dir])
+        planted = caught = 0
+        alive: list[tuple[str, Mutant]] = []
+        cases = sorted(self.cases, key=lambda c: len(c["stdin"]))
+        found = True
+        try:
+            for i, m in enumerate(plant(self.rust)[: settings.max_mutants * 2]):
+                if planted >= settings.max_mutants:
+                    break
+                self.rust = {**original, m.path: m.apply(original[m.path])}
+                await self._write_rust()
+                if not (await self._cargo("build")).ok:
+                    continue  # the compiler catches this one
+                planted += 1
+                if await self._first_difference(self.sb.rust_exe(), cases):
+                    caught += 1
+                    continue
+                exe = f"{kept_dir}/m{i}"
+                await self.sb.run(["cp", self.sb.rust_exe(), exe])
+                alive.append((exe, m))
+                if planted % 5 == 0:
+                    await self.emit("mutants", "running", {"planted": planted, "caught": caught})
+            self.rust = original
+            await self._write_rust()
+            await self._cargo("build")
+            first, added = caught, 0
+            if alive:
+                await self.emit("mutants", "running", {"phase": "writing tests for the bugs nobody noticed", "planted": planted, "caught": caught})
+                for case in await self._inputs_for(alive):
+                    if not alive or added >= MAX_ADDED_CASES:
+                        break
+                    ref = None if tc.key(case) in {tc.key(c) for c in self.cases} else await self._reference_case(case, "planted bug")
+                    if ref is None:
+                        continue
+                    if judge(ref, await self.run_rust(case)) == "diff":
+                        found = False  # not a planted bug: the translation itself is wrong here
+                        self.cases.append(ref)
+                        added += 1
+                        if added >= 3 and not found:
+                            break
+                        continue
+                    still = [(exe, m) for exe, m in alive if not await self._first_difference(exe, [ref])]
+                    if len(still) < len(alive):
+                        caught += len(alive) - len(still)
+                        alive = still
+                        self.cases.append(ref)
+                        added += 1
+        finally:
+            self.rust = original
+            await self._write_rust()
+        self.mutation = {
+            "planted": planted,
+            "caught_first": first,
+            "caught": caught,
+            "added_tests": added + (self.mutation or {}).get("added_tests", 0),
+            "real_bugs": found_before + (not found),
+            "missed": [m.public() for _, m in alive][:12],
+        }
+        await self.emit("mutants", "ok" if found else "failed", {k: v for k, v in self.mutation.items() if k != "missed"})
+        return found
+
+    async def _first_difference(self, exe: str, cases: list[dict]) -> bool:
+        for c in cases:
+            r = await self.run_case([exe], c, timeout=MUTANT_TIMEOUT_S)
+            r.stderr = without_names(r.stderr, [exe])
+            if judge(c, r) == "diff":
+                return True
+        return False
+
+    async def _inputs_for(self, alive: list) -> list[dict]:
+        """Inputs that might expose the missed bugs: the model's first, then random variations of the tests."""
+        out: list[dict] = []
+        try:
+            bugs = "\n".join(f"{n}. {m.path}:{m.line} ({m.kind})\n   without: {m.was}\n   with:    {m.now}" for n, (_, m) in enumerate(alive, 1))
+            ctx, _ = self._crate_context({m.path for _, m in alive})
+            task = prompts.MUTANT_TESTS_TASK.format(
+                bugs=bugs,
+                examples=json.dumps([tc.example(c) for c in self.cases[:4]])[:3000],
+                case_format=self._case_format(),
+                original=self._source_listing(),
+                rust=ctx,
+            )
+            out = tc.parse_cases(await self.ask(prompts.TARGETED_SYSTEM.split(" Lines marked")[0], task))[:24]
+        except LLMError:
+            pass  # the random variations still work
+        rng = random.Random(4321)
+        seeds = [c for c in self.cases if "exit" not in c] or self.cases
+        for _ in range(8):
+            out += tc.mutate(rng.choice(seeds), rng, 2, ["str-index", "str-index", "round"])
+        return out
+
     # ---- orchestrate
     async def run(self) -> dict:
         t0 = time.monotonic()
@@ -1265,6 +1421,20 @@ class Migration:
                     self.result["message"] = f"{self.passed}/{len(self.cases)} tests match after all repair rounds{stubs}"
                 quality = await self.quality(equivalent)
                 self.cargo_lock_file = await self.sb.read_file("rust/Cargo.lock") or ""
+            for _ in range(3):  # planted bugs can lead to a test that exposes a real one: repair it, then look again
+                if not equivalent or self.no_input or not settings.mutation_tests or settings.off("mutants"):
+                    break
+                if await self.plant_bugs():
+                    break
+                equivalent = await self.verify()
+                self.result["status"] = "equivalent" if equivalent else "partial"
+                if not equivalent:
+                    self.result["message"] = f"{self.passed}/{len(self.cases)} tests match: a test written for a planted bug exposed a real one"
+                quality = await self.quality(equivalent)
+            if equivalent and self.mutation:  # the figures must include the added tests
+                await self._cargo("build")
+                equivalent = await self._score_crate() is None
+                self.result["status"] = "equivalent" if equivalent else "partial"
             # After the clean-up, so that these checks judge the code that is delivered.
             if equivalent and self.library:
                 self.result["unit"] = None  # the driver already calls the functions one by one
@@ -1293,11 +1463,16 @@ class Migration:
         if self.result["status"] != "equivalent":
             return "none"
         cov = line_rate or 0
-        enough = len(self.cases) >= 8 or self.no_input  # a program with no input has exactly one behaviour to check
+        enough = sum("exit" not in c for c in self.cases) >= 8 or self.no_input  # a program with no input has exactly one behaviour to check
         level = "high" if cov >= 0.9 and enough else "medium" if cov >= 0.7 else "low"
         # direct calls to some functions disagree, or parts of the source have no counterpart
         doubts = (self.result.get("unit") or {}).get("status") == "partial" or (conformance or {}).get("missing")
-        return "medium" if level == "high" and doubts else level
+        level = "medium" if level == "high" and doubts else level
+        # tests that miss many planted bugs would miss real ones too; a few always remain that no input can reveal
+        if self.mutation and self.mutation["planted"] >= 5:
+            share = self.mutation["caught"] / self.mutation["planted"]
+            level = "low" if share < 0.4 else "medium" if share < 0.7 and level == "high" else level
+        return level
 
     def _finish(self, t0: float, quality: dict | None) -> dict:
         lc = self.total_cov.line_rate if self.total_cov.all_lines else None
@@ -1328,6 +1503,7 @@ class Migration:
                 "conformance": conformance,
                 "enrichment": self.enrichment or None,
                 "skills": sorted(self.skills_used),
+                "mutation": self.mutation,
                 "original_files": self.project.files,
                 "modules": self.modules,
                 "evidence": {
@@ -1337,6 +1513,7 @@ class Migration:
                     "whitespace_matches": self.whitespace,
                     "no_input": self.no_input,
                     "rejected": self.rejected,
+                    "error_exits": sum("exit" in c for c in self.cases),
                     "line_coverage": None if lc is None else round(lc, 3),
                     "branch_coverage": None if bc is None else round(bc, 3),
                     "inputs_by_origin": origins,
@@ -1353,7 +1530,7 @@ class Migration:
                 },
                 "attempts": self.counters,
                 "usage": self.usage.to_dict(),
-                "tests": self.cases[: settings.max_tests],
+                "tests": self.cases[: settings.max_tests + MAX_ERROR_CASES + MAX_ADDED_CASES],
                 "contract": contract_adherence(self.mappings, self.rust),
                 "items": self.items,
                 "ub": {"inputs": len(self.ub_cases), "examples": self.ub_cases[:3], "checked": self.ub_bin},

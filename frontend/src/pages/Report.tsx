@@ -55,7 +55,7 @@ export default function Report({ project, job, theme, onError, onSigned }: { pro
       </div>
 
       {!!r.unfinished && <Alert><b>{r.unfinished} function bodies are unfinished.</b> They contain <code>todo!()</code> and panic when called.</Alert>}
-      {!!ev.rejected && <Alert tone="amber"><b>Error exits are not compared.</b> {ev.rejected} generated input(s) made the original stop with an error or time out. Check the error handling of the Rust by hand.</Alert>}
+      {!!ev.rejected && <Alert tone="amber">{ev.rejected} generated input(s) made the original hang, crash hard or flood its output. They could not be compared.</Alert>}
       {r.library && <Alert tone="blue">This is a library, so it was run through a generated driver (<code>src/main.rs</code>) that calls its functions. Use <code>src/lib.rs</code> from your own code.</Alert>}
       {ev.no_input && <Alert tone="blue">This program reads no input, so its behaviour is a single deterministic run. It was compared once, and the coverage figures show how much of the code that run executed. No test inputs were generated.</Alert>}
 
@@ -96,6 +96,14 @@ export default function Report({ project, job, theme, onError, onSigned }: { pro
           )}
         </Card>
       </div>
+
+      {r.mutation && r.mutation.planted > 0 && (
+        <Card title={`How good are the tests? They catch ${r.mutation.caught} of ${r.mutation.planted} planted bugs`}>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">Small bugs were planted in the finished Rust, one at a time. The first tests caught {r.mutation.caught_first}; {r.mutation.added_tests} tests were added for the others.{r.mutation.real_bugs > 0 && ' These tests also exposed a real bug in the translation, which was sent back for repair.'}</p>
+          {r.mutation.missed.length > 0 && <details className="mt-2 text-sm"><summary className="cursor-pointer">Not noticed by any test ({r.mutation.missed.length}). Some cannot change any output.</summary>
+            <ul className="mt-2 space-y-2">{r.mutation.missed.map((m, i) => <li key={i}><Badge>{m.kind}</Badge> <span className="text-xs text-zinc-500">{m.path}:{m.line}</span><Pre>{`- ${m.was}\n+ ${m.now}`}</Pre></li>)}</ul></details>}
+        </Card>
+      )}
 
       {r.conformance && (
         <Card title={`Structural mapping: ${r.conformance.mapped} of ${r.conformance.total} classes and functions have a Rust counterpart`}>
@@ -226,6 +234,7 @@ export default function Report({ project, job, theme, onError, onSigned }: { pro
                   {t.args && <Pre>{'arguments: ' + JSON.stringify(t.args)}</Pre>}
                   {Object.entries(t.files ?? {}).map(([n, b]) => <Pre key={n}>{`file ${n}:\n${b}`}</Pre>)}
                   {(t.stdin || !t.args) && <Pre>{t.stdin || '(no input)'}</Pre>}<Pre>{t.expected || '(no output)'}</Pre>
+                  {t.exit && <Pre>{t.exit.crash ? `must fail: ${t.exit.crash}` : `exit status ${t.exit.code}\n${t.exit.stderr ?? ''}`}</Pre>}
                   {Object.entries(t.expected_files ?? {}).filter(([n, b]) => t.files?.[n] !== b).map(([n, b]) => <Pre key={n}>{`written to ${n}:\n${b}`}</Pre>)}
                 </div>
               </details>

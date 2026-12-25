@@ -21,7 +21,7 @@ HAZARD_OPS: dict[str, list[str]] = {
     "set-order": ["dup_token", "shuffle_tokens"],
     "round": ["half"],
     "float-print": ["huge", "tiny"],
-    "str-index": ["empty_token", "dup_token"],
+    "str-index": ["empty_token", "dup_token", "accent"],
     "recursion": ["grow", "grow"],
     "char-arith": ["boundary"],
     "uninit": ["boundary", "dup_line"],
@@ -109,6 +109,9 @@ def mutations(seed: str, rng: random.Random, n: int = 6, hazards: list[str] | No
                 ls = lines[:]
                 ls[i] = " ".join(toks)
                 m = "\n".join(ls) + "\n"
+        elif op == "accent" and (letters := [k for k, ch in enumerate(seed) if ch.isascii() and ch.isalpha()]):
+            k = rng.choice(letters)
+            m = seed[:k] + rng.choice("éß中") + seed[k + 1 :]
         if m != seed and m not in out:
             out.append(m)
     return out

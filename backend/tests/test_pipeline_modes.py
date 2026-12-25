@@ -80,16 +80,16 @@ async def test_arguments_and_files_are_compared(monkeypatch):
         monkeypatch,
         [
             (lambda s, u: s == prompts.TESTS_SYSTEM, json.dumps(inputs)),
-            (lambda s, u: "output differs" in u, f"```rust\n// file: src/main.rs\n{COPY_RS}```"),
+            (lambda s, u: "behaviour differs" in u, f"```rust\n// file: src/main.rs\n{COPY_RS}```"),
             (lambda s, u: "Translate the Python module" in u, f"```rust\n{wrong}```"),
         ],
     )
     res = await runner.run_migration(build_project({"main.py": COPY_PY}), {}, quiet)
     assert res["status"] == "equivalent", res["message"]
     assert "command-line arguments" in log[0][1]
-    fix = next(u for _, u in log if "output differs" in u)
+    fix = next(u for _, u in log if "behaviour differs" in u)
     assert "0:" in fix and "0=" in fix  # stdout is the same: only the written file shows the bug
-    assert res["evidence"]["rejected"] >= 1  # the missing file
+    assert res["evidence"]["error_exits"] >= 1  # the missing file
     assert all("expected_files" in t for t in res["tests"])
     assert "args-and-files" in res["skills"]
 
@@ -221,7 +221,7 @@ async def test_a_repair_that_makes_things_worse_is_not_delivered(monkeypatch):
         monkeypatch,
         [
             (lambda s, u: s == prompts.TESTS_SYSTEM, '["1\\n", "2\\n", "-4\\n"]'),
-            (lambda s, u: "output differs" in u, f"```rust\n// file: src/main.rs\n{HELLO_RS.replace('x * 2', 'x * 3')}```"),
+            (lambda s, u: "behaviour differs" in u, f"```rust\n// file: src/main.rs\n{HELLO_RS.replace('x * 2', 'x * 3')}```"),
             (lambda s, u: "Translate the Python" in u, f"```rust\n{almost}```"),
         ],
     )
@@ -290,6 +290,8 @@ int main(int argc, char** argv) {
 
 async def test_cpp_arguments_and_files_are_compared(monkeypatch):
     right = COPY_RS.replace("text.split('\\n')", "text.lines()")
+    right = right.replace("&a[1]).unwrap()", "&a[1]).unwrap_or_else(|_| std::process::exit(3))")
+    right = right.replace("    let text", "    if a.len() < 3 { std::process::exit(2) }\n    let text")
     inputs = [
         {"args": ["a.txt", "b.txt"], "files": {"a.txt": "x\ny\n"}},
         {"args": ["a.txt", "b.txt"], "files": {"a.txt": "last line without newline"}},
@@ -299,14 +301,14 @@ async def test_cpp_arguments_and_files_are_compared(monkeypatch):
         monkeypatch,
         [
             (lambda s, u: s == prompts.TESTS_SYSTEM, json.dumps(inputs)),
-            (lambda s, u: "output differs" in u, f"```rust\n// file: src/main.rs\n{right}```"),
+            (lambda s, u: "behaviour differs" in u, f"```rust\n// file: src/main.rs\n{right}```"),
             (lambda s, u: "Translate the C++" in u, f"```rust\n{right.replace('{i}:{l}', '{i}={l}')}```"),
         ],
     )
     res = await runner.run_migration(build_project({"main.cpp": COPY_CPP}), {}, quiet)
     assert res["status"] == "equivalent", res["message"]
-    assert any("output differs" in u for _, u in log)  # the written file gave the first version away
-    assert res["evidence"]["rejected"] >= 1 and all(t["expected_files"] for t in res["tests"])
+    assert any("behaviour differs" in u for _, u in log)  # the written file gave the first version away
+    assert res["evidence"]["error_exits"] == 1 and any(t.get("exit") == {"code": 2, "stderr": ""} for t in res["tests"])
 
 
 ACC_H = """#pragma once
@@ -353,3 +355,96 @@ async def test_a_cpp_library_is_migrated_through_a_generated_driver(monkeypatch)
     assert res["status"] == "equivalent", res["message"]
     assert res["library"] and "pub mod acc;" in res["files"]["src/lib.rs"]
     assert res["conformance"]["missing"] == [] and res["evidence"]["line_coverage"] == 1.0
+
+
+EXIT_PY = """import sys
+
+
+def main():
+    n = int(input())
+    if n < 0:
+        print("checking")
+        sys.stderr.write(f"negative: {n}\\n")
+        sys.exit(3)
+    print(10 // n)
+
+
+main()
+"""
+
+
+def exit_rs(status, on_bad):
+    return f"""fn main() {{
+    let mut s = String::new();
+    std::io::stdin().read_line(&mut s).unwrap();
+    let n: i64 = s.trim().parse().{on_bad};
+    if n < 0 {{
+        println!("checking");
+        eprintln!("negative: {{n}}");
+        std::process::exit({status});
+    }}
+    println!("{{}}", 10 / n);
+}}
+"""
+
+
+async def test_error_exits_are_compared_and_repaired(monkeypatch):
+    log = script(
+        monkeypatch,
+        [
+            (lambda s, u: s == prompts.TESTS_SYSTEM, json.dumps(["5\n", "3\n", "-2\n", "-9\n", "abc\n", "0\n"])),
+            (lambda s, u: "differs from the original" in u and "exit status 3" in u, f"```rust\n// file: src/main.rs\n{exit_rs(3, 'unwrap_or(1)')}```"),
+            (lambda s, u: "differs from the original" in u, f"```rust\n// file: src/main.rs\n{exit_rs(3, 'unwrap()')}```"),
+            (lambda s, u: "Translate the Python module" in u, f"```rust\n{exit_rs(1, 'unwrap_or(1)')}```"),
+        ],
+    )
+    res = await runner.run_migration(build_project({"main.py": EXIT_PY}), {}, quiet)
+    assert res["status"] == "equivalent", res["message"]
+    exits = [t["exit"] for t in res["tests"] if "exit" in t]
+    assert {"code": 3, "stderr": "negative: -2\n"} in exits and sum("crash" in e for e in exits) == 2  # -9 shows nothing new
+    assert res["evidence"]["error_exits"] == 3 and res["evidence"]["line_coverage"] == 1.0
+    fixes = [u for _, u in log if "differs from the original" in u]
+    assert len(fixes) == 2 and "[exit 1] negative: -" in fixes[0] and "ValueError" in fixes[1]
+
+
+LONGEST_PY = """words = input().split()
+best = max(words, key=len)
+print(best, len(best))
+for w in words:
+    if len(w) > 3:
+        print(w.upper())
+"""
+LONGEST_RS = """fn main() {
+    let mut s = String::new();
+    std::io::stdin().read_line(&mut s).unwrap();
+    let words: Vec<&str> = s.split_whitespace().collect();
+    let best = words.iter().rev().max_by_key(|w| w.chars().count()).unwrap();
+    println!("{} {}", best, best.LENGTH);
+    for w in &words {
+        if w.chars().count() > 3 {
+            println!("{}", w.to_uppercase());
+        }
+    }
+}
+"""
+
+
+async def test_planted_bugs_lead_to_a_test_that_exposes_a_real_one(monkeypatch):
+    bytes_, chars = LONGEST_RS.replace("LENGTH", "len()"), LONGEST_RS.replace("LENGTH", "chars().count()")
+    log = script(
+        monkeypatch,
+        [
+            (lambda s, u: s == prompts.TESTS_SYSTEM, json.dumps(["one three five\n", "a b\n", "word\n"])),
+            (lambda s, u: "each of the bugs below" in u, json.dumps(["\u00e9t\u00e9 abc\n", "aa bb\n", "abc abcd\n"])),
+            (lambda s, u: "differs from the original" in u, f"```rust\n// file: src/main.rs\n{chars}```"),
+            (lambda s, u: "Translate the Python module" in u, f"```rust\n{bytes_}```"),
+        ],
+    )
+    monkeypatch.setattr(settings, "mutation_tests", True)
+    res = await runner.run_migration(build_project({"main.py": LONGEST_PY}), {}, quiet)
+    assert res["status"] == "equivalent", res["message"]
+    assert "best.chars().count()" in res["files"]["src/main.rs"]  # the first translation passed every ordinary test
+    m = res["mutation"]
+    assert m["real_bugs"] == 1 and m["planted"] >= 5 and m["caught"] / m["planted"] >= 0.7
+    assert any(t["origin"] == "planted bug" for t in res["tests"]) and res["evidence"]["tests_passed"] == res["evidence"]["tests_total"]
+    assert "characters / bytes" in next(u for _, u in log if "each of the bugs below" in u)

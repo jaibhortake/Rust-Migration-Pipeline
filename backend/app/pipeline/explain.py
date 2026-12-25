@@ -140,7 +140,7 @@ def explain(result: dict) -> dict:
             names = ", ".join(m["name"] for m in missing[:5])
             steps.append(f"{len(missing)} parts of the original have no Rust counterpart ({names}); confidence is capped at medium.")
         if ev.get("rejected"):
-            steps.append(f"{ev['rejected']} inputs made the original exit with an error. Error handling was not compared: review it by hand.")
+            steps.append(f"{ev['rejected']} inputs made the original hang or crash hard; they could not be compared.")
         if result.get("confidence") in ("low", "medium") and ev.get("uncovered"):
             steps.append("Some lines were never executed by any test: review them by hand (listed in the report).")
         return {"title": title, "detail": detail, "next_steps": steps}

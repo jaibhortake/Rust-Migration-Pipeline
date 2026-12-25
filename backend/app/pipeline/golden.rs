@@ -2,6 +2,8 @@
 //!
 //! tests/cases/NNN/stdin and stdout are the input and the original's output. Optional: args/NN (one file per
 //! command-line argument), files/ (present before the run) and expected_files/ (what must be there afterwards).
+//! exit holds the status the original stopped with, and stderr its message; "fails" stands for an unhandled error, for
+//! which any failure is accepted. In stderr, <program> stands for the name of the program.
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -111,7 +113,7 @@ fn run(case: &Path) -> Result<(), String> {
         .current_dir(&work)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .unwrap();
     let input = std::fs::read(case.join("stdin")).unwrap();
@@ -123,6 +125,11 @@ fn run(case: &Path) -> Result<(), String> {
     let reader = std::thread::spawn(move || {
         let mut out = Vec::new();
         stdout.read_to_end(&mut out).map(|_| out)
+    });
+    let mut stderr = child.stderr.take().unwrap();
+    let errors = std::thread::spawn(move || {
+        let mut out = Vec::new();
+        stderr.read_to_end(&mut out).map(|_| out)
     });
     let start = Instant::now();
     let status = loop {
@@ -139,8 +146,21 @@ fn run(case: &Path) -> Result<(), String> {
     let out = text(&reader.join().unwrap().unwrap());
     let after = tree(&work);
     let _ = std::fs::remove_dir_all(&work);
-    if !status.success() {
-        return Err(format!("{status}"));
+    let message = text(&errors.join().unwrap().unwrap()).replace(env!("CARGO_BIN_EXE_migrated"), "<program>");
+    match std::fs::read_to_string(case.join("exit")) {
+        Err(_) if !status.success() => return Err(format!("{status}: {message}")),
+        Err(_) => {}
+        Ok(_) if status.success() => return Err("must stop with an error, but succeeded".into()),
+        Ok(want) if want != "fails" => {
+            let expected = std::fs::read_to_string(case.join("stderr")).unwrap();
+            if status.code().map(|c| c.to_string()) != Some(want.clone()) || !same(&expected, &message) {
+                return Err(format!("expected status {want} and {expected:?}, got {status} and {message:?}"));
+            }
+        }
+        Ok(_) => {}
+    }
+    if case.join("ignore_output").exists() {
+        return Ok(());
     }
     let expected = String::from_utf8(std::fs::read(case.join("stdout")).unwrap()).unwrap();
     if !same(&expected, &out) {

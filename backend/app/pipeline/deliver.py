@@ -41,6 +41,12 @@ def crate_zip(project: dict, job: dict) -> bytes:
         files[f"{d}/stdout"] = c["expected"]
         files |= {f"{d}/args/{n:02}": a for n, a in enumerate(c.get("args", []))}
         files |= {f"{d}/files/{n}": t for n, t in c.get("files", {}).items()}
+        if end := c.get("exit"):  # "2" = this status and message, "fails" = any failure
+            files[f"{d}/exit"] = "fails" if "crash" in end else str(end["code"])
+            if "crash" not in end:
+                files[f"{d}/stderr"] = end["stderr"]
+            if end.get("no_output"):
+                files[f"{d}/ignore_output"] = ""
         if "expected_files" in c:
             files[f"{d}/checks_files"] = ""
             files |= {f"{d}/expected_files/{n}": t for n, t in c["expected_files"].items()}

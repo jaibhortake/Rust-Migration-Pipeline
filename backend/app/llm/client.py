@@ -290,7 +290,8 @@ def _model_of(provider: str) -> str:
 
 
 def _key(provider: str, messages: list[dict], temperature: float, variant: int) -> str:
-    raw = json.dumps([CACHE_VERSION, provider, _model_of(provider), round(temperature, 3), variant, messages], sort_keys=True)
+    salt = [settings.cache_salt] if settings.cache_salt else []
+    raw = json.dumps([CACHE_VERSION, provider, _model_of(provider), round(temperature, 3), variant, messages, *salt], sort_keys=True)
     return hashlib.sha256(raw.encode()).hexdigest()
 
 

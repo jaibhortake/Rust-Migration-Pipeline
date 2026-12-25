@@ -71,13 +71,14 @@ export interface JobResult {
   modules: { id: string; files: string[]; rust: string; status: string; fixes: number }[]
   evidence: {
     tests_total: number; tests_passed: number; numeric_matches: number; line_coverage: number | null; branch_coverage: number | null
-    inputs_by_origin: Record<string, number>; flaky_dropped: number; uncovered: Record<string, number[]>; no_input?: boolean; whitespace_matches?: number; rejected?: number
+    inputs_by_origin: Record<string, number>; flaky_dropped: number; uncovered: Record<string, number[]>; no_input?: boolean; whitespace_matches?: number; rejected?: number; error_exits?: number
   }
   failures: Failure[]; quality: Quality | null
   performance: { original_s: number; rust_s: number; ratio: number | null; note: string }
   attempts: { module_fixes: number; verify_rounds: number; refine_accepted: boolean }
   usage: { calls: number; cached: number; prompt_tokens: number; completion_tokens: number; providers: string[] }
-  tests: { stdin: string; expected: string; origin: string; args?: string[]; files?: Record<string, string>; expected_files?: Record<string, string> }[]
+  tests: { stdin: string; expected: string; origin: string; args?: string[]; files?: Record<string, string>; expected_files?: Record<string, string>; exit?: { code: number; stderr?: string; crash?: string } }[]
+  mutation?: { planted: number; caught_first: number; caught: number; added_tests: number; real_bugs: number; missed: { path: string; line: number; kind: string; was: string; now: string }[] } | null
   library?: boolean; unfinished?: number; skills?: string[]
   conformance?: { mapped: number; total: number; missing: MappedUnit[]; moved: MappedUnit[] } | null
   sandbox: string; seconds: number

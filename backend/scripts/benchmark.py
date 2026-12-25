@@ -1,195 +1,399 @@
-"""Benchmark the pipeline against a one-shot LLM baseline and against itself with one feature switched off.
+"""Benchmark on real open-source programs: the pipeline, the pipeline with one part switched off, and simpler alternatives.
 
-    cd backend && uv run python -m scripts.benchmark [--configs full,baseline,no-contract,...] [--only NAME] [--limit N]
+    cd backend
+    uv run python -m scripts.benchmark suite                      # once: freeze the independent tests
+    uv run python -m scripts.benchmark run full --jobs 3          # one configuration; repeat for the others
+    uv run python -m scripts.benchmark run full --repeat 2        # an independent repetition (bypasses the LLM cache)
+    uv run python -m scripts.benchmark report                     # results.md, summary.json, the Benchmark page
 
 Configurations:
-  full          everything on
-  baseline      ONE LLM call, whole source in, main.rs out: no analysis, contract, tests-guided repair or compile fixes
-  no-contract   translator gets no class/library/type contract and no hazard notes
-  no-targeting  no mutation fuzzing and no coverage-targeted test prompts (LLM seed inputs only)
-  no-minimize   failing inputs are not shrunk before the repair prompt
-  no-repair     no behavioural repair rounds: translate, fix compile errors, compare once
-  no-unit       skip the function-level check
+  full          everything on (without the optional unit checks and bridges, which do not change the Rust)
+  no-contract   no class/library/type contract and no hazard notes for the translator
   no-enrich     no descriptions of the source units and their target
   no-skills     no skill files in the translation prompt
+  no-repair     no behavioural repair rounds: translate, fix compile errors, compare once
+  no-targeting  no mutation fuzzing and no coverage-guided inputs, only the model's first ones
+  no-mutants    no planted bugs, so no tests written for the ones that go unnoticed
+  oneshot       ONE model call: whole source in, main.rs out
+  compile-loop  oneshot plus up to 3 rounds of "here is the compiler output, fix it"
+  py2many       the rule-based Python-to-Rust transpiler of that name (Python only, no model)
 
-Every configuration is scored on its own recorded tests; the baseline is scored on the full run's tests, so it is judged
-on the same inputs. Results are cached in SQLite by prompt, so re-runs are cheap. Writes backend/benchmark_results.json.
+What is scored: every method's Rust runs on the same HELD-OUT inputs. These were generated and recorded from the original
+beforehand, in separate model calls and with a separate random seed, and no method ever sees them. "Correct" means that
+all of them match, error exits included. Because the pipeline also gives its own verdict, the report can say how often it
+claimed equivalence and was wrong.
+
+Results go to benchmark/results/<model>/<config>.<repeat>.jsonl, one line per program; finished programs are skipped when
+a run is started again.
 """
 
+# ruff: noqa: E501
 import argparse
 import asyncio
 import json
+import math
+import random
+import subprocess
+import tempfile
 import time
+from pathlib import Path
 
 from app.analysis.project import build_project
 from app.config import ROOT, settings
-from app.llm.client import available_providers, chat
+from app.llm.client import Usage, available_providers, chat
 from app.pipeline import prompts
-from app.pipeline.runner import cargo_toml, extract_block, judge, run_migration
+from app.pipeline.runner import DRIVER, Migration, cargo_toml, crates_for, extract_block, judge, run_migration
 from app.sandbox import make_sandbox
+from app.verify import cases as tc
+from app.verify.quality import score
 
-SAMPLES = ROOT / "samples"
-OUT = ROOT / "backend" / "benchmark_results.json"
+HOME = ROOT / "benchmark"
+SUITES = HOME / "heldout"
 ABLATIONS = {
     "no-contract": "contract",
-    "no-targeting": "targeting",
-    "no-minimize": "minimize",
-    "no-repair": "repair",
-    "no-unit": "unit",
-    "no-items": "items",
-    "no-ub": "ub",
-    "no-bridge": "bridge",
     "no-enrich": "enrich",
     "no-skills": "skills",
+    "no-repair": "repair",
+    "no-targeting": "targeting",
+    "no-mutants": "mutants",
 }
+SIMPLE = ("oneshot", "compile-loop", "py2many")
+CONFIGS = ("full", *ABLATIONS, *SIMPLE)
+ADVERSARIAL = " Be adversarial: choose inputs on which a careless translation to another language would most likely differ."
 
 
-def collect() -> list[tuple[str, str, dict[str, str]]]:
-    items = []
-    for lang, ext in (("python", ".py"), ("cpp", ".cpp")):
-        for p in sorted((SAMPLES / lang).glob(f"*{ext}")):
-            items.append((f"{p.stem} ({lang})", "file", {p.name: p.read_text(encoding="utf-8")}))
-    for d in sorted((SAMPLES / "projects").iterdir()):
-        files = {str(f.relative_to(d)).replace("\\", "/"): f.read_text(encoding="utf-8") for f in sorted(d.rglob("*")) if f.is_file()}
-        items.append((d.name, "project", files))
-    return items
+def programs(only: str = "") -> list[tuple[str, dict[str, str]]]:
+    return [
+        (d.name, {f.relative_to(d).as_posix(): f.read_text(encoding="utf-8") for f in sorted(d.rglob("*")) if f.is_file()})
+        for d in sorted((HOME / "programs").iterdir())
+        if only in d.name
+    ]
 
 
-async def baseline(files: dict[str, str], language: str, tests: list[dict]) -> dict:
-    src = "\n\n".join(f"// ===== {p}\n{t}" for p, t in files.items())
-    text = await chat([{"role": "system", "content": prompts.BASELINE_SYSTEM}, {"role": "user", "content": f"Language: {language}\n\n{src}"}])
-    sb = make_sandbox()
-    out = {"status": "compile_failed", "tests_passed": 0, "tests_total": len(tests)}
-    try:
-        await sb.start()
-        await sb.write_files("rust", {"Cargo.toml": cargo_toml([]), "src/main.rs": extract_block(text)})
-        cmd = ["cargo", "build", "--release", "--quiet", "--offline"]
-        if not (await sb.run(cmd, "rust", timeout=settings.build_timeout_s)).ok:
-            return out
-        passed = 0
-        for t in tests:
-            await sb.write_files("run", t.get("files", {}), clean=True)
-            r = await sb.run([sb.rust_exe(), *t.get("args", [])], "run", t["stdin"])
-            if "expected_files" in t:
-                r.files, _ = await sb.read_tree("run")
-            passed += judge(t, r) != "diff"
-        out.update(tests_passed=passed, status="equivalent" if passed == len(tests) else "partial")
-        return out
-    finally:
-        await sb.stop()
-
-
-def active_model() -> str:
+def model_name() -> str:
     first = next(iter(available_providers()), "")
-    return {
-        "anthropic": settings.anthropic_model,
-        "azure": settings.azure_openai_model,
+    name = {
+        "anthropic": f"{settings.anthropic_model}-{settings.anthropic_effort}",
+        "azure": f"{settings.azure_openai_model}-{settings.azure_openai_effort}",
         "groq": settings.groq_model,
         "ollama": settings.ollama_chat_model,
     }.get(first, "none")
+    return "".join(c if c.isalnum() or c in "-." else "_" for c in name)
 
 
 async def quiet(*_a) -> None:
     pass
 
 
-def summarize(res: dict, seconds: float) -> dict:
-    ev = res.get("evidence", {})
-    return {
-        "status": res["status"],
-        "tests_passed": ev.get("tests_passed", 0),
-        "tests_total": ev.get("tests_total", 0),
-        "line_coverage": ev.get("line_coverage"),
-        "branch_coverage": ev.get("branch_coverage"),
-        "quality": (res.get("quality") or {}).get("score"),
-        "seconds": round(seconds, 1),
-        "llm_calls": res.get("usage", {}).get("calls", 0) + res.get("usage", {}).get("cached", 0),
-        "repairs": res.get("attempts", {}),
-        "contract_followed": (res.get("contract") or {}).get("followed"),
-        "contract_total": (res.get("contract") or {}).get("total"),
-        "unit": (res.get("unit") or {}).get("status"),
+async def pool(jobs: int, items: list, work) -> None:
+    sem = asyncio.Semaphore(jobs)
+
+    async def one(item):
+        async with sem:
+            try:
+                await work(*item)
+            except Exception as e:  # one program must not stop the others; it is reported and tried again next time
+                print(f"{item[0]:<36} ERROR {type(e).__name__}: {str(e)[:200]}", flush=True)
+
+    await asyncio.gather(*(one(i) for i in items))
+
+
+# ---------------------------------------------------------------- held-out tests
+async def make_suite(name: str, files: dict[str, str]) -> None:
+    out = SUITES / f"{name}.json"
+    if out.exists():
+        return
+    m = Migration(build_project(files), {}, quiet, make_sandbox())
+    if not await m.prepare():
+        raise RuntimeError(m.result["message"])
+    await m.sb.start()
+    try:
+        if m.library and not await m.make_library_driver():
+            raise RuntimeError(m.result["message"])
+        if not await m.build_original():
+            raise RuntimeError(m.result["message"])
+        m.seen, m.last_reject = set(), ""
+        runs, rng = [0], random.Random(20260101)
+        system = (prompts.UNIT_TESTS_SYSTEM if m.library else prompts.TESTS_SYSTEM) + ADVERSARIAL
+        for variant in (71, 72):
+            text = await m.ask(system, f"Program ({m.project.language}):\n{m._source_listing()}{m._case_format()}", variant=variant)
+            for c in tc.parse_cases(text):
+                await m._try_input(c, "model", False, runs)
+        seeds = list(m.cases)
+        for _ in range(60):
+            if not seeds or len(m.cases) >= 30:
+                break
+            for c in tc.mutate(rng.choice(seeds), rng, 1, ["str-index", "round"]):
+                await m._try_input(c, "random variation", False, runs)
+        if not await m._settle_references():
+            raise RuntimeError(m.result["message"])
+        SUITES.mkdir(parents=True, exist_ok=True)
+        data = {"name": name, "files": m.project.files, "line_coverage": round(m.total_cov.line_rate, 3), "cases": m.cases}
+        out.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(f"{name:<36} {len(m.cases)} tests, {sum('exit' in c for c in m.cases)} of them error exits, coverage {m.total_cov.line_rate:.0%}", flush=True)
+    finally:
+        await m.sb.stop()
+
+
+# ---------------------------------------------------------------- methods
+async def evaluate(rust: dict[str, str], suite: dict) -> dict:
+    """Build a crate and run it on the held-out tests."""
+    project = build_project(suite["files"])
+    m = Migration(project, {}, quiet, make_sandbox())
+    m._analyze()
+    m.entry_files = [f for f in project.files if f.startswith(DRIVER + ".")] or list(project.files)
+    entry = m.assessment["graph"]["entry"]
+    if entry:
+        m.entry_files = m.assessment["graph"]["units"][entry]["files"]
+    ok = [c for c in suite["cases"] if "exit" not in c]
+    out = {"compiles": False, "passed": 0, "total": len(suite["cases"]), "normal_total": len(ok), "normal_passed": 0}
+    await m.sb.start()
+    try:
+        await m.sb.write_files("rust", rust, clean=True)
+        if not (await m.sb.run(["cargo", "build", "--release", "--quiet", "--offline"], "rust", timeout=settings.build_timeout_s)).ok:
+            return out
+        out["compiles"] = True
+        for c in suite["cases"]:
+            good = judge(c, await m.run_rust(c)) != "diff"
+            out["passed"] += good
+            out["normal_passed"] += good and "exit" not in c
+        q = score({p: t for p, t in rust.items() if p.endswith(".rs")}, await m.clippy(), 0)
+        out |= {"quality": q["score"], "unsafe": q["unsafe"], "clippy": q["clippy_warnings"]}
+        return out
+    finally:
+        await m.sb.stop()
+
+
+async def pipeline(config: str, suite: dict) -> tuple[dict[str, str], dict]:
+    res = await run_migration(build_project(suite["files"]), {}, quiet)
+    ev, mu = res.get("evidence", {}), res.get("mutation") or {}
+    return res.get("files", {}), {
+        "claim": res["status"],
+        "confidence": res.get("confidence"),
+        "own_tests": ev.get("tests_total"),
+        "coverage": ev.get("line_coverage"),
+        "mutation": {k: mu[k] for k in ("planted", "caught_first", "caught", "added_tests", "real_bugs")} if mu else None,
+        "message": res.get("message", "")[:200],
+        "usage": res.get("usage", {}),
     }
+
+
+async def simple(config: str, suite: dict) -> tuple[dict[str, str], dict]:
+    project = build_project(suite["files"])
+    if config == "py2many":
+        return py2many(project), {}
+    usage = Usage()
+    src = "\n\n".join(f"// ===== {p}\n{t}" for p, t in project.files.items())
+    msgs = [{"role": "system", "content": prompts.BASELINE_SYSTEM}, {"role": "user", "content": f"Language: {project.language}\n\n{src}"}]
+    toml = cargo_toml([])
+    text = await chat(msgs, usage)
+    code = extract_block(text)
+    if config == "compile-loop":
+        sb = make_sandbox()
+        await sb.start()
+        try:
+            for _ in range(3):
+                await sb.write_files("rust", {"Cargo.toml": toml, "src/main.rs": code}, clean=True)
+                r = await sb.run(["cargo", "build", "--release", "--quiet", "--offline"], "rust", timeout=settings.build_timeout_s)
+                if r.ok:
+                    break
+                msgs += [
+                    {"role": "assistant", "content": text},
+                    {"role": "user", "content": f"It does not compile. Reply with the complete fixed file.\n\n{r.stderr[-5000:]}"},
+                ]
+                text = await chat(msgs, usage)
+                code = extract_block(text)
+        finally:
+            await sb.stop()
+    return {"Cargo.toml": toml, "src/main.rs": code}, {"usage": usage.to_dict()}
+
+
+def py2many(project) -> dict[str, str]:
+    """Runs only on the benchmark's own programs: it reads the source, it does not execute it."""
+    with tempfile.TemporaryDirectory() as d:
+        for p, t in project.files.items():
+            (Path(d) / "in" / p).parent.mkdir(parents=True, exist_ok=True)
+            (Path(d) / "in" / p).write_text(t, encoding="utf-8")
+        subprocess.run(["uvx", "py2many", "--rust", "--no-strict", "--outdir", f"{d}/out", f"{d}/in"], capture_output=True, timeout=300, text=True)
+        out = {f.stem: f.read_text(encoding="utf-8", errors="replace") for f in Path(d, "out").rglob("*.rs")}
+    entry = DRIVER if DRIVER in out else next(iter(out), "")
+    # py2many writes nightly scaffolding for cargo script; the crates it names are declared as far as the sandbox has them
+    return {"Cargo.toml": cargo_toml(crates_for([])), **{f"src/{'main' if n == entry else n}.rs": t for n, t in out.items()}}
+
+
+async def run(config: str, repeat: int, jobs: int, only: str) -> None:
+    out = HOME / "results" / ("no-model" if config == "py2many" else model_name()) / f"{config}.{repeat}.jsonl"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    done = {json.loads(ln)["name"] for ln in out.read_text(encoding="utf-8").splitlines()} if out.exists() else set()
+    settings.ablate = ABLATIONS.get(config, "")
+    settings.unit_tests = settings.bridges = False
+    settings.cache_salt = f"repeat {repeat}" if repeat > 1 else ""
+
+    async def work(name: str, files: dict[str, str]) -> None:
+        suite = json.loads((SUITES / f"{name}.json").read_text(encoding="utf-8"))
+        t0 = time.monotonic()
+        rust, info = await (simple if config in SIMPLE else pipeline)(config, suite)
+        seconds = round(time.monotonic() - t0, 1)
+        if info.get("claim") == "failed" and "LLM unavailable" in info.get("message", ""):
+            raise RuntimeError(info["message"])  # an outage says nothing about the method
+        row = {"name": name, **await evaluate(rust, suite), **info, "seconds": seconds}
+        with out.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(row) + "\n")
+        print(f"{name:<36} {config:<13} held-out {row['passed']}/{row['total']}  claim {row.get('claim', '-')}  {seconds:.0f}s", flush=True)
+
+    todo = [(n, f) for n, f in programs(only) if n not in done and (SUITES / f"{n}.json").exists() and (config != "py2many" or n.startswith("py"))]
+    await pool(jobs, todo, work)
+
+
+# ---------------------------------------------------------------- report
+def wilson(k: int, n: int) -> tuple[float, float]:
+    """95% interval for a share; honest for small n."""
+    if not n:
+        return 0.0, 0.0
+    z, p = 1.96, k / n
+    mid, half = p + z * z / (2 * n), z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
+    return max(0.0, (mid - half) / (1 + z * z / n)), min(1.0, (mid + half) / (1 + z * z / n))
+
+
+def mcnemar(b: int, c: int) -> float:
+    """Exact two-sided p for paired outcomes: b programs only the first method got right, c only the second."""
+    n = b + c
+    return 1.0 if n == 0 else min(1.0, 2 * sum(math.comb(n, i) for i in range(min(b, c) + 1)) / 2**n)
+
+
+def correct(r: dict) -> bool:
+    return bool(r["compiles"] and r["passed"] == r["total"])
+
+
+def mean(xs) -> float | None:
+    xs = [x for x in xs if x is not None]
+    return sum(xs) / len(xs) if xs else None
+
+
+def load() -> dict[str, dict[str, dict[int, dict[str, dict]]]]:
+    """model -> config -> repeat -> program -> row"""
+    data: dict = {}
+    for f in sorted((HOME / "results").glob("*/*.jsonl")):
+        config, repeat = f.stem.rsplit(".", 1)
+        rows = {r["name"]: r for r in map(json.loads, f.read_text(encoding="utf-8").splitlines())}
+        data.setdefault(f.parent.name, {}).setdefault(config, {})[int(repeat)] = rows
+    return data
+
+
+def summary(repeats: dict[int, dict[str, dict]]) -> dict:
+    rows = [r for rep in repeats.values() for r in rep.values()]
+    n, k = len(rows), sum(map(correct, rows))
+    low, high = wilson(k, n)
+    claims = [r for r in rows if r.get("claim") == "equivalent"]
+    sure = [r for r in claims if r.get("confidence") == "high"]
+    mu = [r["mutation"] for r in rows if r.get("mutation") and r["mutation"]["planted"]]
+    planted = sum(m["planted"] for m in mu)
+    return {
+        "runs": n,
+        "repeats": len(repeats),
+        "correct": k,
+        "share": k / n if n else None,
+        "ci95": [low, high],
+        "correct_normal": sum(r["compiles"] and r["normal_passed"] == r["normal_total"] for r in rows),
+        "compiles": sum(r["compiles"] for r in rows),
+        "test_pass_rate": mean(r["passed"] / r["total"] for r in rows),
+        "claims": len(claims),
+        "wrong_claims": sum(not correct(r) for r in claims),
+        "high_confidence": len(sure),
+        "wrong_high_confidence": sum(not correct(r) for r in sure),
+        "quality": mean(r.get("quality") for r in rows),
+        "seconds": mean(r["seconds"] for r in rows),
+        "calls": mean((r.get("usage") or {}).get("calls", 0) + (r.get("usage") or {}).get("cached", 0) for r in rows),
+        "planted": planted,
+        "caught_first": sum(m["caught_first"] for m in mu),
+        "caught": sum(m["caught"] for m in mu),
+        "real_bugs": sum(m["real_bugs"] for m in mu),
+    }
+
+
+def pct(x: float | None) -> str:
+    return "–" if x is None else f"{100 * x:.0f}%"
+
+
+def report() -> None:
+    data = load()
+    result: dict = {"generated": time.strftime("%Y-%m-%d"), "models": {}}
+    suites = {f.stem: json.loads(f.read_text(encoding="utf-8")) for f in sorted(SUITES.glob("*.json"))}
+    n_cases = sum(len(s["cases"]) for s in suites.values())
+    n_exits = sum("exit" in c for s in suites.values() for c in s["cases"])
+    md = [
+        "# Benchmark results",
+        "",
+        f"{len(suites)} open-source programs, {n_cases} held-out tests ({n_exits} of them error exits). Generated by `scripts/benchmark.py report`; "
+        "the method is described in that file and in the README.",
+        "",
+        "**Correct** = compiles and matches the original on every held-out test. **Wrong claims** = the pipeline said "
+        '"equivalent", but a held-out test differs. The p value compares with `full` on the same programs (exact McNemar test, first repeat).',
+    ]
+    for model, configs in data.items():
+        result["models"][model] = {}
+        full = configs.get("full", {}).get(1, {})
+        md += [
+            "",
+            f"## {model}",
+            "",
+            "| Configuration | Correct | 95% interval | Without error exits | Compiles | Tests passed | Wrong claims | Quality | Model calls | Time | p vs full |",
+            "|---|---|---|---|---|---|---|---|---|---|---|",
+        ]
+        for config in (c for c in CONFIGS if c in configs):
+            s = summary(configs[config])
+            first = configs[config].get(1, {})
+            both = [n for n in first if n in full]
+            b, c = sum(correct(full[n]) and not correct(first[n]) for n in both), sum(correct(first[n]) and not correct(full[n]) for n in both)
+            s |= {"only_full": b, "only_this": c, "p": mcnemar(b, c)}
+            result["models"][model][config] = s
+            p = "" if config == "full" or not both else f"{s['p']:.2f} ({b}:{c})"
+            wrong = f"{s['wrong_claims']}/{s['claims']}" if config not in SIMPLE else "–"
+            md.append(
+                f"| {config} | **{s['correct']}/{s['runs']}** ({pct(s['share'])}) | {pct(s['ci95'][0])}–{pct(s['ci95'][1])} | {s['correct_normal']}/{s['runs']} | "
+                f"{s['compiles']}/{s['runs']} | {pct(s['test_pass_rate'])} | {wrong} | {'–' if s['quality'] is None else round(s['quality'])} | "
+                f"{s['calls']:.1f} | {s['seconds']:.0f} s | {p} |"
+            )
+        if "full" in configs:
+            s = result["models"][model]["full"]
+            if s["planted"]:
+                md += [
+                    "",
+                    f"Planted bugs (`full`): {s['planted']} planted, {s['caught_first']} ({pct(s['caught_first'] / s['planted'])}) caught by the first tests, "
+                    f"{s['caught']} ({pct(s['caught'] / s['planted'])}) after tests were written for the rest. Those tests exposed a real translation bug {s['real_bugs']} times. "
+                    f"Of {s['high_confidence']} results rated high confidence, {s['wrong_high_confidence']} were wrong on the held-out tests.",
+                ]
+            shown = [c for c in ("full", "compile-loop", "oneshot") if c in configs]
+            md += [
+                "",
+                "Held-out tests passed per program (one figure per repeat):",
+                "",
+                "| Program | " + " | ".join(shown) + " |",
+                "|---" * (len(shown) + 1) + "|",
+            ]
+            for name in suites:
+                cells = ["  ".join(f"{r[name]['passed']}/{r[name]['total']}" if name in r else "·" for _, r in sorted(configs[c].items())) for c in shown]
+                md.append(f"| {name} | " + " | ".join(cells) + " |")
+    (HOME / "RESULTS.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    result["programs"], result["tests"] = len(suites), n_cases
+    (HOME / "summary.json").write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
+    print("\n".join(md))
 
 
 async def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--configs", default="full,baseline", help="comma list; see the module docstring")
-    ap.add_argument("--only", help="substring of the sample name")
-    ap.add_argument("--limit", type=int)
-    args = ap.parse_args()
-    configs = [c.strip() for c in args.configs.split(",") if c.strip()]
-    unknown = [c for c in configs if c not in ("full", "baseline", *ABLATIONS)]
-    if unknown:
-        raise SystemExit(f"unknown configs: {unknown}")
-    items = [i for i in collect() if not args.only or args.only in i[0]][: args.limit]
-    rows = []
-    for name, kind, files in items:
-        project = build_project(files)
-        row: dict = {"name": name, "language": project.language, "kind": kind, "loc": project.loc, "ablations": {}}
-        full_res = None
-        for cfg in configs:
-            if cfg == "baseline":
-                continue
-            settings.ablate = ABLATIONS.get(cfg, "")
-            t0 = time.time()
-            res = await run_migration(build_project(files), {}, quiet)
-            settings.ablate = ""
-            summary = summarize(res, time.time() - t0)
-            if cfg == "full":
-                row["pipeline"], full_res = summary, res
-            else:
-                row["ablations"][cfg] = summary
-        if "full" not in configs:
-            row["pipeline"] = {"status": "skipped", "tests_passed": 0, "tests_total": 0, "seconds": 0, "llm_calls": 0}
-        row["baseline"] = {"status": "skipped", "tests_passed": 0, "tests_total": 0}
-        if "baseline" in configs and full_res and full_res.get("tests"):
-            try:
-                row["baseline"] = await baseline(full_res["original_files"], project.language, full_res["tests"])
-            except Exception as e:  # a baseline failure must not stop the benchmark
-                row["baseline"] = {"status": "failed", "tests_passed": 0, "tests_total": len(full_res["tests"]), "error": str(e)[:200]}
-        rows.append(row)
-        p, b = row["pipeline"], row["baseline"]
-        abl = " ".join(f"{k}={v['status'][:4]}" for k, v in row["ablations"].items())
-        print(
-            f"{name:<30} full {p['status']:<14} {p['tests_passed']}/{p['tests_total']} cov {p.get('line_coverage')}  baseline {b['status']:<12} {abl}",
-            flush=True,
-        )
-
-    def mean(xs):
-        xs = [x for x in xs if x is not None]
-        return round(sum(xs) / len(xs), 3) if xs else None
-
-    totals = {
-        "programs": len(rows),
-        "pipeline_equivalent": sum(r["pipeline"]["status"] == "equivalent" for r in rows),
-        "baseline_equivalent": sum(r["baseline"]["status"] == "equivalent" for r in rows),
-        "mean_line_coverage": mean(r["pipeline"].get("line_coverage") for r in rows),
-        "mean_quality": mean(r["pipeline"].get("quality") for r in rows),
-        "mean_llm_calls": mean(r["pipeline"].get("llm_calls") for r in rows),
-        "ablations": {
-            cfg: {
-                "equivalent": sum(r["ablations"].get(cfg, {}).get("status") == "equivalent" for r in rows),
-                "mean_line_coverage": mean(r["ablations"].get(cfg, {}).get("line_coverage") for r in rows),
-                "mean_quality": mean(r["ablations"].get(cfg, {}).get("quality") for r in rows),
-            }
-            for cfg in configs
-            if cfg in ABLATIONS
-        },
-    }
-    OUT.write_text(
-        json.dumps(
-            {
-                "generated": time.strftime("%Y-%m-%d %H:%M"),
-                "model": active_model(),
-                "configs": configs,
-                "rows": rows,
-                "totals": totals,
-            },
-            indent=1,
-        )
-    )
-    print(json.dumps(totals, indent=1))
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("what", choices=["suite", "run", "report"])
+    ap.add_argument("config", nargs="?", choices=CONFIGS, default="full")
+    ap.add_argument("--repeat", type=int, default=1)
+    ap.add_argument("--jobs", type=int, default=2, help="programs at the same time (also set MAX_CONCURRENT_JOBS)")
+    ap.add_argument("--only", default="", help="part of a program's name")
+    a = ap.parse_args()
+    if a.what == "report":
+        report()
+    elif a.what == "suite":
+        await pool(a.jobs, programs(a.only), make_suite)
+    else:
+        await run(a.config, a.repeat, a.jobs, a.only)
 
 
 if __name__ == "__main__":

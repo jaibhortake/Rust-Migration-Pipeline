@@ -63,11 +63,14 @@ class Settings(BaseSettings):
     max_output_bytes: int = 1_000_000
 
     # ---- Pipeline budgets
-    # Benchmark switches, comma separated: contract, targeting, minimize, repair, unit, items, ub, bridge, enrich, skills
+    # Benchmark switches, comma separated: contract, targeting, minimize, repair, unit, items, ub, bridge, enrich, skills, mutants
     ablate: str = ""
     unit_tests: bool = True  # function-level verification after the program-level check passes
     enrichment: bool = True  # describe every source unit and its target before translating (methodology phase 2)
     max_unit_chars: int = 160_000  # source sent to the model for one module; larger modules are refused, never cut
+    mutation_tests: bool = True  # plant bugs in the finished Rust, measure how many the tests catch, add tests for the rest
+    max_mutants: int = 20
+    cache_salt: str = ""  # a different value makes the LLM cache miss: independent repeats in the benchmark
     bridges: bool = True  # build and test incremental-migration bridges (PyO3 / C ABI) for migrated modules
     item_translation: bool = True  # translate per function/class (skeleton first) instead of whole files
     item_threshold_loc: int = 60  # files smaller than this are translated whole

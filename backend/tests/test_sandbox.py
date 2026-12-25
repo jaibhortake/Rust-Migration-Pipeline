@@ -138,3 +138,18 @@ async def test_the_downloaded_crate_passes_its_own_cargo_test_and_fails_when_bro
     broken = {**case, "expected_files": {"in.txt": "x\n", "out/copy.txt": "other"}}
     r = await cargo_test({**res, "tests": [broken]})
     assert not r.ok and "files differ" in r.stdout
+
+    exits = """fn main() {
+    let a: Vec<String> = std::env::args().collect();
+    if a.len() < 2 { println!("x"); eprintln!("usage: {} N", a[0]); std::process::exit(2); }
+    let n: i32 = a[1].parse().unwrap();
+    println!("{n}");
+}
+"""
+    usage = {"stdin": "", "origin": "error exit", "expected": "x\n", "exit": {"code": 2, "stderr": "usage: <program> N\n"}}
+    crash = {"stdin": "", "args": ["z"], "origin": "error exit", "expected": "", "exit": {"code": 1, "crash": "ValueError"}}
+    files = {**res["files"], "src/main.rs": exits}
+    r = await cargo_test({**res, "files": files, "tests": [usage, crash]})
+    assert r.ok, r.stdout + r.stderr
+    r = await cargo_test({**res, "files": files, "tests": [{**usage, "exit": {"code": 3, "stderr": "usage: <program> N\n"}}]})
+    assert not r.ok and "expected status 3" in r.stdout

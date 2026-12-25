@@ -38,7 +38,7 @@ async def test_pipeline_repairs_floor_division(monkeypatch):
             return '["4\\n", "-7\\n", "0\\n", "-1\\n"]'
         if system == prompts.TARGETED_SYSTEM:
             return "[]"
-        if "output differs" in user:
+        if "behaviour differs" in user:
             calls["fix"] += 1
             calls["minimized"] = user
             return f"```rust\n// file: src/main.rs\n{RIGHT}```"

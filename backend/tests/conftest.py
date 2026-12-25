@@ -9,6 +9,7 @@ os.environ.setdefault("GROQ_API_KEY", "")
 os.environ["ALLOWED_HOSTS"] = "testserver,localhost"
 os.environ["LLM_CACHE"] = "false"
 os.environ["ENRICHMENT"] = "false"  # tests that need it switch it on; the scripted models do not answer its prompts
+os.environ["MUTATION_TESTS"] = "false"  # tests that need it switch it on; the scripted models do not answer its prompts
 os.environ["MIGRATOR_DB"] = ":memory:"
 
 import pytest  # noqa: E402

@@ -165,7 +165,7 @@ def test_job_life_cycle_download_and_sign_off(client, pid, monkeypatch):
     z = zipfile.ZipFile(io.BytesIO(client.get(f"/api/jobs/{jid}/download").content))
     assert {"migrated/docs/signoff.json", "migrated/tests/golden.rs", "migrated/tests/cases/000/stdin"} <= set(z.namelist())
     report = client.get(f"/api/jobs/{jid}/report").text
-    assert "Approved by Sam" in report and "NOT compared" in report
+    assert "Approved by Sam" in report and "Error exits compared" in report
 
 
 def test_a_running_job_can_be_cancelled_and_only_one_runs_per_project(client, pid, monkeypatch):

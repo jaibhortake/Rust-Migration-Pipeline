@@ -11,6 +11,7 @@ const STAGES: { id: string; label: string; help: string }[] = [
   { id: 'compile', label: 'Build crate', help: 'cargo build of the whole crate, with compiler-guided repair' },
   { id: 'verify', label: 'Differential testing', help: 'Run Rust and original on every input and compare; minimise failures and repair' },
   { id: 'quality', label: 'Quality', help: 'clippy + rustfmt; clippy fixes are kept only if every test still passes' },
+  { id: 'mutants', label: 'Planted bugs', help: 'Plant small bugs in the finished Rust, measure how many the tests catch, and write tests for the ones they miss' },
   { id: 'unit', label: 'Function-level checks', help: 'Call individual functions in the original and in Rust with generated arguments (optional)' },
   { id: 'bridge', label: 'Migration bridges', help: 'Build modules that let the original program call the Rust one-by-one (optional)' },
 ]
@@ -49,6 +50,7 @@ function detail(id: string, e?: PipelineEvent): string {
   if (id === 'unit' && e.total != null) return `${e.passed}/${e.total} call sequences match`
   if (id === 'unit' && e.phase) return String(e.phase)
   if (id === 'bridge' && e.module) return `${e.module}${e.phase ? ' · ' + e.phase : ''}`
+  if (id === 'mutants' && e.planted != null) return `${e.caught}/${e.planted} planted bugs caught${e.added_tests ? ` · ${e.added_tests} tests added` : ''}${e.real_bugs ? ' · real bug found' : ''}`
   if (id === 'quality' && e.score != null) return `score ${e.score}/100 · ${e.clippy} clippy warnings`
   if (id === 'prepare' && e.note) return String(e.note)
   if (id === 'prepare' && e.units) return `${e.units} modules`

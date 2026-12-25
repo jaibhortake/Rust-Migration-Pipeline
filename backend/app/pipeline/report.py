@@ -43,8 +43,8 @@ def report_markdown(name: str, project: dict, res: dict, signoff: dict | None = 
         f"- Matches that needed float tolerance (1e-9 relative): {ev.get('numeric_matches', 0)}",
         f"- Matches that differ only in trailing whitespace: {ev.get('whitespace_matches', 0)}",
         f"- Non-deterministic inputs dropped: {ev.get('flaky_dropped', 0)}",
-        f"- Inputs on which the original exits with an error or times out: {ev.get('rejected', 0)}. These are NOT compared: "
-        "error messages and exit codes of the Rust program are unverified.",
+        f"- Error exits compared (exit status and message; for an unhandled error, that the Rust fails too): {ev.get('error_exits', 0)}",
+        f"- Inputs set aside because the original hung, was killed or printed too much: {ev.get('rejected', 0)}",
     ]
     if res.get("unfinished"):
         lines.append(f"- **{res['unfinished']} function bodies are unfinished** (`todo!()`); they panic when called.")
@@ -55,6 +55,18 @@ def report_markdown(name: str, project: dict, res: dict, signoff: dict | None = 
         )
     if warnings := a.get("warnings"):
         lines += ["", "## Not covered by this migration", *[f"- {w}" for w in warnings]]
+    if mu := res.get("mutation"):
+        lines += [
+            "",
+            "## How good are the tests?",
+            f"{mu['planted']} bugs were planted in the finished Rust, one at a time. The recorded tests caught {mu['caught_first']} of them; "
+            f"after {mu['added_tests']} extra tests were written for the others, {mu['caught']}.",
+        ]
+        if mu["real_bugs"]:
+            lines.append(f"These extra tests also exposed a real bug in the translation {mu['real_bugs']} time(s); it was sent back for repair.")
+        if mu["missed"]:
+            lines += ["Planted bugs that no test noticed (some cannot change any output; check the others by hand):", ""]
+            lines += [f"- {m['path']}:{m['line']} {m['kind']}: `{m['was']}` → `{m['now']}`" for m in mu["missed"]]
     if cf := res.get("conformance"):
         lines += [
             "",

@@ -135,6 +135,9 @@ def analyze(project: Project) -> tuple[dict, dict]:
     }
 
     syntax = {p: s.syntax_errors for p, s in symbols.items() if s.syntax_errors}
+    # The C++ grammar does not know every valid declaration (`T **a = x, **b = y;`). The compiler has the last word there.
+    doubtful = {p: ls for p, ls in syntax.items() if project.language == "cpp" and looks_like_source("cpp", project.files[p])}
+    syntax = {p: ls for p, ls in syntax.items() if p not in doubtful}
     blockers = []
     if syntax:
         blockers.append("Syntax errors: " + ", ".join(f"{p} line {ls[0]}" for p, ls in syntax.items()))
@@ -161,6 +164,11 @@ def analyze(project: Project) -> tuple[dict, dict]:
     callable_from_outside = project.language == "python" or any(is_cpp_header(f) for f in project.files)
     library = not entries and not blockers and (len(project.files) > 1 or (definitions > 2 and callable_from_outside))
     warnings = []
+    if doubtful:
+        where = ", ".join(f"{p} line {ls[0]}" for p, ls in doubtful.items())
+        warnings.append(
+            f"Part of the code could not be analysed ({where}). If it does not compile, the migration stops there; otherwise it is translated as usual."
+        )
     ignored = project.manifest.get("ignored_sources") or []
     if ignored:
         more = f" and {len(ignored) - 8} more" if len(ignored) > 8 else ""

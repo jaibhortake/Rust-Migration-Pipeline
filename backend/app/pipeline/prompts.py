@@ -6,6 +6,10 @@ GENERAL_RULES = (
 - Safe, idiomatic Rust: no `unsafe`, no global mutable state, &str/&[T] for borrowed parameters, Option/Result instead
   of null/exceptions, iterators where they keep the code clear.
 - Read all input from stdin and write all output to stdout, like the original.
+- Error exits are compared too. Where the original stops with a status (sys.exit, exit, a non-zero return from main), use
+  std::process::exit with the same status and write the same message to stderr with eprintln!. Input on which the original
+  dies of an unhandled error (a Python exception, an uncaught C++ throw) must make the Rust fail as well: let it panic, and
+  never replace bad or missing input by a default value.
 - Python ints never overflow: use i64 only when values are clearly bounded, otherwise i128 or num_bigint::BigInt.
 - Python // and % floor toward negative infinity. div_euclid / rem_euclid match that only for a positive divisor; write
   a floor division helper when the divisor can be negative.
@@ -28,8 +32,8 @@ DRIVER_SYSTEM = (
 TESTS_SYSTEM = (
     "You design test inputs for a program that reads stdin. Reply with ONLY a JSON array of 8 to 12 strings; each "
     "string is the exact stdin for one run. Cover normal cases, edge cases (empty/minimal, one element, duplicates, "
-    "negative numbers, zero, large-ish values) and every branch you can see. If the program handles text, one input has non-ASCII letters (é, ß) in it. Every input must "
-    "be valid for the program."
+    "negative numbers, zero, large-ish values) and every branch you can see. If the program handles text, one input has non-ASCII letters (é, ß) in it. The inputs must "
+    "be valid for the program, except for 2 to 4 extra ones that trigger its own error handling or that it cannot process."
 )
 
 TARGETED_SYSTEM = (
@@ -37,6 +41,23 @@ TARGETED_SYSTEM = (
     "tests. Reply with ONLY a JSON array of up to 6 strings, each the exact stdin for one run, chosen to execute the "
     "marked lines. Inputs must be valid for the program (same format as the examples)."
 )
+
+MUTANT_TESTS_TASK = """The Rust translation of this program passes every test, but the tests are too weak: each of the bugs below
+was planted in the Rust and no test noticed. For every bug give one or two inputs for which the program WITH that bug would
+print something else (or fail differently) than without it. Think about what the changed line does with ties, empty input,
+boundaries, negative numbers and non-ASCII text (é takes two bytes). A bug that cannot change any output needs no input.
+
+{bugs}
+
+Inputs the tests already have: {examples}{case_format}
+
+Original program:
+{original}
+
+Rust translation:
+{rust}
+
+Reply with ONLY a JSON array of inputs."""
 
 TRANSLATE_SYSTEM = (
     "You are a senior engineer migrating a {lang} codebase to Rust one module at a time, following a migration "
@@ -68,7 +89,7 @@ Reply with every file you change, each in its own ```rust block whose FIRST line
 Compiler output:
 {errors}"""
 
-FIX_MISMATCH = """The crate compiles but its output differs from the original program on this (minimised) input.
+FIX_MISMATCH = """The crate compiles but its behaviour differs from the original program on this (minimised) input.
 stdin:
 {stdin}
 expected stdout (from running the original):
