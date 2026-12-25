@@ -17,13 +17,29 @@ _conn: sqlite3.Connection | None = None
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS projects (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, language TEXT NOT NULL, files TEXT NOT NULL,
-  assessment TEXT NOT NULL, mappings TEXT NOT NULL, created REAL NOT NULL, manifest TEXT NOT NULL DEFAULT '{}');
+  assessment TEXT NOT NULL, mappings TEXT NOT NULL, created REAL NOT NULL, manifest TEXT NOT NULL DEFAULT '{}', enrichment TEXT NOT NULL DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS jobs (
   id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-  status TEXT NOT NULL, events TEXT NOT NULL, result TEXT, created REAL NOT NULL, checkpoint TEXT);
+  status TEXT NOT NULL, events TEXT NOT NULL, result TEXT, created REAL NOT NULL, checkpoint TEXT, signoff TEXT);
 CREATE INDEX IF NOT EXISTS jobs_project ON jobs(project_id);
 CREATE TABLE IF NOT EXISTS llm_cache (key TEXT PRIMARY KEY, text TEXT NOT NULL, created REAL NOT NULL);
 """
+
+
+# Columns added after the first release: (table, column, definition)
+ADDED_COLUMNS = [
+    ("projects", "manifest", "TEXT NOT NULL DEFAULT '{}'"),
+    ("projects", "enrichment", "TEXT NOT NULL DEFAULT '{}'"),
+    ("jobs", "checkpoint", "TEXT"),
+    ("jobs", "signoff", "TEXT"),
+]
+
+
+def _migrate(c: sqlite3.Connection) -> None:
+    for table, column, definition in ADDED_COLUMNS:
+        if column not in {r[1] for r in c.execute(f"PRAGMA table_info({table})")}:
+            c.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+    c.commit()
 
 
 def connect(path=None) -> sqlite3.Connection:
@@ -36,23 +52,15 @@ def connect(path=None) -> sqlite3.Connection:
         _conn.execute("PRAGMA foreign_keys = ON")
         _conn.execute("PRAGMA journal_mode = WAL") if str(p) != ":memory:" else None
         _conn.executescript(SCHEMA)
-        try:
-            _conn.execute("ALTER TABLE projects ADD COLUMN manifest TEXT NOT NULL DEFAULT '{}'")
-        except sqlite3.OperationalError:
-            pass  # column exists
-        try:
-            _conn.execute("ALTER TABLE jobs ADD COLUMN checkpoint TEXT")
-        except sqlite3.OperationalError:
-            pass
+        _migrate(_conn)
     return _conn
 
 
 def _q(sql: str, args: tuple = ()) -> list[tuple]:
     with _lock:
         c = connect()
-        rows = c.execute(sql, args).fetchall()
-        c.commit()
-    return rows
+        with c:  # commits, or rolls back when the statement fails
+            return c.execute(sql, args).fetchall()
 
 
 # ---- projects
@@ -69,8 +77,23 @@ def update_mappings(pid: str, mappings: dict) -> None:
     _q("UPDATE projects SET mappings = ? WHERE id = ?", (json.dumps(mappings), pid))
 
 
+def merge_enrichment(pid: str, new: dict, human: bool = False) -> None:
+    """Store descriptions. An entry a person edited while a run was in progress is kept, unless this is a person's edit."""
+    with _lock:
+        c = connect()
+        with c:
+            row = c.execute("SELECT enrichment FROM projects WHERE id = ?", (pid,)).fetchone()
+            if row is None:
+                return
+            old = json.loads(row[0])
+            nodes = {**old.get("nodes", {}), **new.get("nodes", {})}
+            if not human:
+                nodes |= {k: v for k, v in old.get("nodes", {}).items() if v.get("origin") == "human"}
+            c.execute("UPDATE projects SET enrichment = ? WHERE id = ?", (json.dumps({**old, **new, "nodes": nodes}), pid))
+
+
 def get_project(pid: str) -> dict | None:
-    rows = _q("SELECT id, name, language, files, assessment, mappings, created, manifest FROM projects WHERE id = ?", (pid,))
+    rows = _q("SELECT id, name, language, files, assessment, mappings, created, manifest, enrichment FROM projects WHERE id = ?", (pid,))
     if not rows:
         return None
     r = rows[0]
@@ -83,6 +106,7 @@ def get_project(pid: str) -> dict | None:
         "mappings": json.loads(r[5]),
         "created": r[6],
         "manifest": json.loads(r[7]),
+        "enrichment": json.loads(r[8]),
     }
 
 
@@ -111,8 +135,16 @@ def save_job(jid: str, project_id: str, status: str, events: list[dict], result:
     )
 
 
-def save_checkpoint(jid: str, data: dict) -> None:
-    _q("UPDATE jobs SET checkpoint = ? WHERE id = ?", (json.dumps(data), jid))
+def save_checkpoint(jid: str, data: dict, events: list[dict] | None = None) -> None:
+    """Also stores the events so far, so a job interrupted by a crash still shows what it did."""
+    if events is None:
+        _q("UPDATE jobs SET checkpoint = ? WHERE id = ?", (json.dumps(data), jid))
+    else:
+        _q("UPDATE jobs SET checkpoint = ?, events = ? WHERE id = ?", (json.dumps(data), json.dumps(events), jid))
+
+
+def save_signoff(jid: str, signoff: dict) -> None:
+    _q("UPDATE jobs SET signoff = ? WHERE id = ?", (json.dumps(signoff), jid))
 
 
 def get_checkpoint(jid: str) -> dict | None:
@@ -121,7 +153,7 @@ def get_checkpoint(jid: str) -> dict | None:
 
 
 def get_job(jid: str) -> dict | None:
-    rows = _q("SELECT id, project_id, status, events, result, created, checkpoint IS NOT NULL FROM jobs WHERE id = ?", (jid,))
+    rows = _q("SELECT id, project_id, status, events, result, created, checkpoint IS NOT NULL, signoff FROM jobs WHERE id = ?", (jid,))
     if not rows:
         return None
     r = rows[0]
@@ -133,6 +165,7 @@ def get_job(jid: str) -> dict | None:
         "result": json.loads(r[4]) if r[4] else None,
         "created": r[5],
         "resumable": bool(r[6]),
+        "signoff": json.loads(r[7]) if r[7] else None,
     }
 
 
@@ -156,3 +189,7 @@ def cache_get(key: str) -> str | None:
 
 def cache_put(key: str, text: str) -> None:
     _q("INSERT OR REPLACE INTO llm_cache VALUES (?, ?, ?)", (key, text, time.time()))
+
+
+def cache_prune(days: int) -> None:
+    _q("DELETE FROM llm_cache WHERE created < ?", (time.time() - days * 86400,))

@@ -54,6 +54,39 @@ class Coverage:
         return out
 
 
+def _add_gcov(cov: Coverage, data: dict, project_files: set[str]) -> None:
+    for f in data.get("files", []):
+        name = _match(f.get("file", ""), project_files)
+        if name is None:
+            continue  # system headers
+        for ln in f.get("lines", []):
+            key = (name, ln["line_number"])
+            cov.all_lines.add(key)
+            if ln.get("count", 0) > 0:
+                cov.lines.add(key)
+            real = [b for b in ln.get("branches", []) if not b.get("throw")]
+            for i, b in enumerate(real):
+                bk = (name, ln["line_number"], i)
+                cov.all_branches.add(bk)
+                if b.get("count", 0) > 0:
+                    cov.branches.add(bk)
+
+
+def parse_gcov_json(text: str, project_files: set[str]) -> Coverage:
+    """Output of `gcov -b --json-format --stdout`: one JSON document per object file, one after the other."""
+    cov = Coverage()
+    decoder = json.JSONDecoder()
+    i = text.find("{")
+    while i >= 0:
+        try:
+            data, i = decoder.raw_decode(text, i)
+        except ValueError:
+            break
+        _add_gcov(cov, data, project_files)
+        i = text.find("{", i)
+    return cov
+
+
 def parse_gcov_dir(obj_dir: Path, project_files: set[str]) -> Coverage:
     """Reads every *.gcov.json.gz produced by `gcov -b --json-format` in obj_dir."""
     cov = Coverage()
@@ -62,29 +95,22 @@ def parse_gcov_dir(obj_dir: Path, project_files: set[str]) -> Coverage:
             data = json.loads(gzip.decompress(gz.read_bytes()))
         except (OSError, ValueError):
             continue
-        for f in data.get("files", []):
-            name = _match(f.get("file", ""), project_files)
-            if name is None:
-                continue  # system headers
-            for ln in f.get("lines", []):
-                key = (name, ln["line_number"])
-                cov.all_lines.add(key)
-                if ln.get("count", 0) > 0:
-                    cov.lines.add(key)
-                real = [b for b in ln.get("branches", []) if not b.get("throw")]
-                for i, b in enumerate(real):
-                    bk = (name, ln["line_number"], i)
-                    cov.all_branches.add(bk)
-                    if b.get("count", 0) > 0:
-                        cov.branches.add(bk)
+        _add_gcov(cov, data, project_files)
     return cov
 
 
 def parse_coveragepy(json_path: Path, project_files: set[str]) -> Coverage:
+    try:
+        return parse_coveragepy_json(json_path.read_text(encoding="utf-8"), project_files)
+    except OSError:
+        return Coverage()
+
+
+def parse_coveragepy_json(text: str, project_files: set[str]) -> Coverage:
     cov = Coverage()
     try:
-        data = json.loads(json_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        data = json.loads(text)
+    except ValueError:
         return cov
     for fname, f in data.get("files", {}).items():
         name = _match(fname, project_files)
@@ -105,11 +131,12 @@ def parse_coveragepy(json_path: Path, project_files: set[str]) -> Coverage:
 
 def _match(path: str, project_files: set[str]) -> str | None:
     p = path.replace("\\", "/")
-    p = p.removeprefix("/work/orig/")
-    p = p.lstrip("./")
+    if p.startswith("/work/orig/"):
+        p = p.removeprefix("/work/orig/")
+        return p if p in project_files else None
+    while p.startswith("./"):
+        p = p[2:]
     if p in project_files:
         return p
-    for f in project_files:
-        if p.endswith("/" + f) or f.endswith("/" + p):
-            return f
-    return None
+    hits = [f for f in project_files if p.endswith("/" + f)]
+    return max(hits, key=len) if hits else None

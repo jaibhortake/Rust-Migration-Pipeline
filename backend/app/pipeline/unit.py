@@ -10,14 +10,13 @@ measured on the original. Anything that goes wrong here is reported as "skipped"
 import json
 import random
 import re
-import shutil
 
-from app.analysis.project import CPP_SOURCES
+from app.analysis.project import is_cpp_source
 from app.config import settings
 from app.llm.client import LLMError
 from app.pipeline import prompts
 from app.sandbox import RunResult
-from app.verify.coverage import Coverage, parse_coveragepy, parse_gcov_dir
+from app.verify.coverage import Coverage
 from app.verify.fuzz import mutations
 
 HARNESS_CRATE = "migrated_h"
@@ -68,7 +67,6 @@ class UnitVerifier:
         self.m = migration
         self.sb = migration.sb
         self.lang = migration.project.language
-        self.d = migration.d
         self.harness_src = ""
         self.cases: list[dict] = []
         self.cov = Coverage()
@@ -133,7 +131,7 @@ class UnitVerifier:
     async def _make_original_harness(self, names: list[str]) -> bool:
         m = self.m
         listing = m._source_listing()
-        entry_rel = next((f for f in m.entry_files if f.endswith(CPP_SOURCES)), m.entry_files[0])
+        entry_rel = next((f for f in m.entry_files if is_cpp_source(f)), m.entry_files[0])
         if self.lang == "cpp":
             rules = prompts.HARNESS_CPP_RULES.format(entry=entry_rel)
         else:
@@ -155,18 +153,17 @@ class UnitVerifier:
     async def _build_original_harness(self, code: str, entry_rel: str) -> str:
         """Writes and builds the original-side harness. Returns '' on success or the error text."""
         m = self.m
-        orig = self.d / "orig"
         if self.lang == "python":
             self.harness_src = code
-            (orig / "migrator_harness.py").write_text(code, encoding="utf-8", newline="\n")
-            r = await self.sb.run(["python3", "-m", "py_compile", "migrator_harness.py"], "orig")
+            await self.sb.write_files("orig", {"migrator_harness.py": code})
+            r = await self.sb.run(["python3", "-c", "import ast,sys; ast.parse(open('migrator_harness.py', encoding='utf-8').read())"], "orig")
             return "" if r.ok else r.stderr
         code = "\n".join(ln for ln in code.splitlines() if not re.match(rf'\s*#\s*include\s*"{re.escape(entry_rel)}"', ln))
         full = f'#define main original_main\n#include "{entry_rel}"\n#undef main\n{code}\n'
         self.harness_src = code
-        (orig / "migrator_harness.cpp").write_text(full, encoding="utf-8", newline="\n")
+        await self.sb.write_files("orig", {"migrator_harness.cpp": full})
         entry_files = set(m.assessment["graph"]["units"][m.assessment["graph"]["entry"]]["files"]) if m.assessment["graph"]["entry"] else set()
-        others = [s for s in m.project.files if s.endswith(CPP_SOURCES) and s not in entry_files and s != entry_rel]
+        others = [s for s in m.project.files if is_cpp_source(s) and s not in entry_files and s != entry_rel]
         base = getattr(m, "cpp_base", ["g++", "-std=c++20", "-I", "."])
         r = await self.sb.run(
             [*base, "-O0", "--coverage", "-c", "migrator_harness.cpp", "-o", "obj/migrator_harness.o"],
@@ -175,32 +172,23 @@ class UnitVerifier:
         )
         if not r.ok:
             return r.stderr
-        self.objs = ["obj/migrator_harness.o"] + ["obj/" + s.replace("/", "__").rsplit(".", 1)[0] + ".o" for s in others]
-        r = await self.sb.run(["g++", "--coverage", *self.objs, "-o", "h_cov"], "orig", timeout=settings.build_timeout_s)
+        self.objs = ["obj/migrator_harness.o"] + [m.obj_of[s] for s in others]
+        r = await self.sb.run(["g++", "--coverage", *self.objs, "-pthread", "-o", "h_cov"], "orig", timeout=settings.build_timeout_s)
         return "" if r.ok else r.stderr
 
     async def _run_h(self, stdin: str) -> tuple[RunResult, Coverage | None]:
-        files = set(self.m.project.files)
         if self.lang == "cpp":
-            obj = self.d / "orig" / "obj"
-            for g in [*obj.glob("*.gcda"), *obj.glob("*.gcov.json.gz")]:
-                g.unlink(missing_ok=True)
+            await self.m.clear_gcda()
             r = await self.sb.run(["./h_cov"], "orig", stdin)
-            if not r.ok:
-                return r, None
-            await self.sb.run(["gcov", "-b", "--json-format", *(o.split("/")[-1] for o in self.objs)], "orig/obj")
-            return r, parse_gcov_dir(obj, files)
-        js = self.d / "cov" / "h.json"
-        js.unlink(missing_ok=True)
-        r = await self.sb.run(["python3", "-m", "coverage", "run", "--branch", f"--data-file={self.sb.scratch}/hdata", "migrator_harness.py"], "orig", stdin)
-        if not r.ok:
-            return r, None
-        await self.sb.run(["python3", "-m", "coverage", "json", f"--data-file={self.sb.scratch}/hdata", "-o", "../cov/h.json", "-q"], "orig")
-        return r, parse_coveragepy(js, files)
+            return (r, await self.m.gcov(self.objs)) if r.ok else (r, None)
+        data = f"{self.sb.scratch}/hdata"
+        cmd = ["python3", "-m", "coverage", "run", "--branch", f"--source={self.sb.root}/orig", f"--data-file={data}", "migrator_harness.py"]
+        r = await self.sb.run(cmd, "orig", stdin)
+        return (r, await self.m.coverage_py(data)) if r.ok else (r, None)
 
     async def _record_cases(self) -> bool:
         m = self.m
-        text = await m.ask(prompts.UNIT_TESTS_SYSTEM, f"Harness ({self.lang}):\n{self.harness_src[:12000]}")
+        text = await m.ask(prompts.UNIT_TESTS_SYSTEM, f"Harness ({self.lang}):\n{self.harness_src}")
         seeds: list[str] = []
         mm = re.search(r"\[.*\]", text, re.S)
         if mm:
@@ -226,7 +214,7 @@ class UnitVerifier:
         if any(c["stdin"] == stdin for c in self.cases) or len(self.cases) >= MAX_UNIT_CASES:
             return False
         r, cov = await self._run_h(stdin)
-        if not r.ok or not r.stdout.strip():
+        if not r.ok or r.truncated or not r.stdout.strip():
             return False
         if cov is not None and need_new and not cov.adds_to(self.cov):
             return False
@@ -261,12 +249,12 @@ class UnitVerifier:
 
         text = await m.ask(
             prompts.TRANSLATE_SYSTEM.format(lang=m._lang),
-            prompts.RUST_HARNESS_TASK.format(lang=self.lang, api=self._api(), harness=self.harness_src[:12000]),
+            prompts.RUST_HARNESS_TASK.format(lang=self.lang, api=self._api(), harness=self.harness_src),
         )
         self.rust_harness = extract_block(text)
         err = ""
         for attempt in range(4):
-            self._write_rust_h()
+            await self._write_rust_h()
             r = await m._cargo("build", "rust_h")
             if r.ok:
                 return True, ""
@@ -284,20 +272,14 @@ class UnitVerifier:
                 self.rust_harness = new
         return False, err.strip().splitlines()[0] if err.strip() else "build failed"
 
-    def _write_rust_h(self) -> None:
-        h = self.d / "rust_h"
-        if h.exists():
-            shutil.rmtree(h)
-        (h / "src").mkdir(parents=True)
-        cargo = (self.d / "rust" / "Cargo.toml").read_text(encoding="utf-8").replace('name = "migrated"', f'name = "{HARNESS_CRATE}"')
-        (h / "Cargo.toml").write_text(cargo, encoding="utf-8")
-        mods = [p[4:-3] for p in self.m.rust if p not in ("src/main.rs", "src/harness.rs")]
-        for p, t in self.m.rust.items():
-            if p == "src/main.rs":
-                t = harness_main(t, mods)
-            if p != "src/harness.rs":
-                (h / p).write_text(t, encoding="utf-8", newline="\n")
-        (h / "src" / "harness.rs").write_text(self.rust_harness, encoding="utf-8", newline="\n")
+    async def _write_rust_h(self) -> None:
+        from app.mapping.libraries import crates_for
+        from app.pipeline.runner import cargo_toml
+
+        cargo = cargo_toml(crates_for(self.m.mappings.get("libraries", []))).replace('name = "migrated"', f'name = "{HARNESS_CRATE}"')
+        mods = [p[4:-3] for p in self.m.rust if p != "src/main.rs"]
+        files = {p: harness_main(t, mods) if p == "src/main.rs" else t for p, t in self.m.rust.items()}
+        await self.sb.write_files("rust_h", {"Cargo.toml": cargo, **files, "src/harness.rs": self.rust_harness}, clean=True)
 
     async def _compare(self) -> tuple[int, list[dict]]:
         from app.pipeline.runner import compare
@@ -307,7 +289,7 @@ class UnitVerifier:
         for c in self.cases:
             r = await self.sb.run([self.sb.rust_exe(HARNESS_CRATE)], "rust_h", c["stdin"])
             actual = r.stdout if r.ok else ("(timed out)" if r.timed_out else r.stdout + f"\n[exit {r.returncode}] {r.stderr[-300:]}")
-            if r.ok and compare(c["expected"], r.stdout) != "diff":
+            if r.ok and not r.truncated and compare(c["expected"], r.stdout) != "diff":
                 passed += 1
             else:
                 failures.append({"stdin": c["stdin"][:1500], "expected": c["expected"][:1500], "actual": actual[:1500]})
@@ -319,7 +301,7 @@ class UnitVerifier:
         m = self.m
         fix = await m.ask(
             prompts.TRANSLATE_SYSTEM.format(lang=m._lang),
-            f"Original harness:\n```\n{self.harness_src[:8000]}```\n\nCurrent src/harness.rs:\n```rust\n{self.rust_harness}```\n\n"
+            f"Original harness:\n```\n{self.harness_src}```\n\nCurrent src/harness.rs:\n```rust\n{self.rust_harness}```\n\n"
             + prompts.FIX_HARNESS_MISMATCH.format(stdin=failure["stdin"], expected=failure["expected"], actual=failure["actual"]),
         )
         new = extract_files(fix, "src/harness.rs").get("src/harness.rs")
@@ -327,10 +309,10 @@ class UnitVerifier:
             return False
         previous = self.rust_harness
         self.rust_harness = new
-        self._write_rust_h()
+        await self._write_rust_h()
         if not (await m._cargo("build", "rust_h")).ok:
             self.rust_harness = previous
-            self._write_rust_h()
+            await self._write_rust_h()
             await m._cargo("build", "rust_h")
             return False
         return True

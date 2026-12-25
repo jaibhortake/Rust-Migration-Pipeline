@@ -5,12 +5,16 @@ import type { Theme } from '../hooks'
 import Assessment from './Assessment'
 import Mappings from './Mappings'
 import Migrate from './Migrate'
+import Plan from './Plan'
 import Report from './Report'
+import Understand from './Understand'
 
-type Tab = 'assessment' | 'mappings' | 'migrate' | 'report'
+type Tab = 'assessment' | 'understand' | 'mappings' | 'plan' | 'migrate' | 'report'
 const STEPS: { id: Tab; label: string; hint: string; help: string }[] = [
   { id: 'assessment', label: 'Assess', hint: 'what is in the code', help: 'This is a free, instant analysis; no AI has been used yet. It shows how the code is structured, which constructs are risky to move to Rust, and how hard the job is.' },
-  { id: 'mappings', label: 'Plan', hint: 'how it maps to Rust', help: 'The migration contract: how each class, library and type becomes Rust. Every file is translated under the same rules. Change anything you disagree with, then save.' },
+  { id: 'understand', label: 'Understand', hint: 'what each part does', help: 'The code as a graph: every class and function, what it calls and what depends on it. The analysis adds what each part does and what it becomes in Rust. Correct it where it is wrong; the translator reads it.' },
+  { id: 'mappings', label: 'Map', hint: 'how it maps to Rust', help: 'The migration contract: how each class, library and type becomes Rust. Every file is translated under the same rules. Change anything you disagree with, then save.' },
+  { id: 'plan', label: 'Plan', hint: 'epics, stories, tasks', help: 'The work in dependency order, one story per module and one task per class or function. After a migration it shows what is done and which follow-ups remain.' },
   { id: 'migrate', label: 'Migrate', hint: 'translate and check', help: 'Modules are translated in dependency order, function by function, and each is compiled before the next. Then the Rust is run against the real original program on generated inputs.' },
   { id: 'report', label: 'Review', hint: 'evidence and code', help: 'What was proven and what was not: test matches, coverage of the original, undefined-behaviour findings, code quality, and the Rust itself.' },
 ]
@@ -56,6 +60,12 @@ export default function ProjectView({ id, tab, theme, go, onError, onChanged }: 
     return () => { alive = false; ws.current?.close(); ws.current = null }
   }, [id, onError, watch])
 
+  const cancel = async () => {
+    if (!job || !confirm('Stop this migration? Finished modules and recorded tests are kept, so it can be resumed.')) return
+    try { await api.cancel(job.id) } catch (e) { onError(e) }
+  }
+  const onEnriched = useCallback((enrichment: Project['enrichment'], enriching: Project['enriching']) => setProject(p => (p ? { ...p, enrichment, enriching } : p)), [])
+
   const start = async (resume?: string) => {
     setStarting(true)
     try { const { id: jid } = await api.migrate(id, resume); watch(jid); onChanged(); go(`p/${id}/migrate`) } catch (e) { onError(e) } finally { setStarting(false) }
@@ -70,9 +80,9 @@ export default function ProjectView({ id, tab, theme, go, onError, onChanged }: 
   )
 
   const status = job?.status ?? 'new'
-  const hasReport = !!job?.result?.files
+  const hasReport = Object.keys(job?.result?.files ?? {}).length > 0
   const idx = STEPS.findIndex(s => s.id === active)
-  const reached = (s: Tab) => s === 'assessment' || s === 'mappings' || (s === 'migrate' && true) || (s === 'report' && hasReport)
+  const reached = (s: Tab) => s !== 'report' || hasReport
   const next = STEPS[idx + 1]
   const blocked = project.assessment.summary.blockers.length > 0
 
@@ -90,7 +100,7 @@ export default function ProjectView({ id, tab, theme, go, onError, onChanged }: 
       </div>
 
       <nav aria-label="Migration steps" className="rounded-2xl border border-zinc-200 bg-white p-2 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60">
-        <ol className="grid grid-cols-2 gap-1 sm:grid-cols-4">
+        <ol className="grid grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-6">
           {STEPS.map((s, i) => {
             const isActive = s.id === active
             const finished = (s.id === 'migrate' && !!job && status !== 'running') || (s.id === 'report' && hasReport) || i < idx
@@ -112,19 +122,21 @@ export default function ProjectView({ id, tab, theme, go, onError, onChanged }: 
         </ol>
       </nav>
 
-      <Hint title={`Step ${idx + 1} of 4: ${STEPS[idx].label}`}>{STEPS[idx].help}</Hint>
+      <Hint title={`Step ${idx + 1} of ${STEPS.length}: ${STEPS[idx].label}`}>{STEPS[idx].help}</Hint>
 
       <div key={active} className="animate-fade-in">
         {active === 'assessment' && <Assessment project={project} theme={theme} />}
+        {active === 'understand' && <Understand project={project} onError={onError} onChanged={onEnriched} />}
+        {active === 'plan' && <Plan project={project} jobStatus={status} onError={onError} />}
         {active === 'mappings' && <Mappings project={project} onError={onError} onSaved={m => setProject(p => (p ? { ...p, mappings: m } : p))} />}
-        {active === 'migrate' && <Migrate project={project} job={job} starting={starting} onStart={() => start()} onResume={() => start(job?.id)} onReport={() => go(`p/${id}/report`)} />}
-        {active === 'report' && <Report project={project} job={job} theme={theme} />}
+        {active === 'migrate' && <Migrate project={project} job={job} starting={starting} onStart={() => start()} onResume={() => start(job?.id)} onReport={() => go(`p/${id}/report`)} onCancel={cancel} />}
+        {active === 'report' && <Report project={project} job={job} theme={theme} onError={onError} onSigned={signoff => setJob(j => (j ? { ...j, signoff } : j))} />}
       </div>
 
       {next && next.id !== 'report' && (
         <div className="flex items-center justify-between rounded-xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60">
           <div className="text-sm text-zinc-600 dark:text-zinc-400">{blocked && active === 'assessment' ? 'Fix the blockers above before migrating.' : <>Next: <b className="text-zinc-900 dark:text-zinc-100">{next.label}</b>, {next.hint}.</>}</div>
-          {active === 'mappings' && !blocked ? (
+          {active === 'plan' && !blocked ? (
             <Button variant="primary" disabled={status === 'running' || starting} onClick={() => start()}>{starting ? <Spinner /> : Icon.play}Start migration</Button>
           ) : (
             <Button variant="primary" disabled={blocked && active === 'assessment'} onClick={() => go(`p/${id}/${next.id}`)}>{next.label}{Icon.arrow}</Button>

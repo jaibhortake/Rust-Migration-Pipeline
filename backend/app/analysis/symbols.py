@@ -84,6 +84,7 @@ class FileSymbols:
     loc: int = 0
     complexity: int = 1
     has_entrypoint: bool = False
+    entry_kind: str = ""  # main: a main function / __main__ guard; stdin, script: top-level code that runs on start
     syntax_errors: list[int] = field(default_factory=list)
     has_calls: bool = False
     imports: list[Import] = field(default_factory=list)
@@ -154,7 +155,11 @@ def extract(language: str, path: str, code: str) -> FileSymbols:
 
 
 def _python(fs: FileSymbols, root: Node, code: str) -> None:
-    fs.has_entrypoint = bool(re.search(r"__name__\s*==\s*['\"]__main__['\"]", code) or re.search(r"\binput\(|sys\.stdin", code))
+    if any(n.type == "if_statement" and re.search(r"__name__\s*==\s*['\"]__main__['\"]", text(n.child_by_field_name("condition"))) for n in root.children):
+        fs.entry_kind = "main"
+    elif any(_py_runs(n) for n in root.children):
+        fs.entry_kind = "stdin" if re.search(r"\binput\s*\(|\bstdin\b", code) else "script"
+    fs.has_entrypoint = bool(fs.entry_kind)
     for n in walk(root):
         if n.type == "import_statement":
             for c in n.named_children:
@@ -179,6 +184,21 @@ def _python(fs: FileSymbols, root: Node, code: str) -> None:
                     owner=owner,
                 )
             )
+
+
+def _py_runs(n: Node) -> bool:
+    """A top-level statement that does work, as opposed to defining a function, class or constant."""
+    if n.type in ("for_statement", "while_statement", "with_statement"):
+        return True
+    if n.type in ("if_statement", "try_statement"):  # e.g. an optional import is not a program
+        body = [c for c in walk(n) if c.type == "block"]
+        return any(_py_runs(c) for b in body for c in b.children)
+    if n.type != "expression_statement" or not n.children:
+        return False
+    first = n.children[0]
+    if first.type == "call":
+        return True
+    return first.type == "assignment" and bool(re.search(r"\binput\s*\(|\bstdin\b|\bsys\.argv\b", text(first)))
 
 
 def _py_owner(n: Node) -> str | None:
@@ -261,7 +281,6 @@ def _has_func_declarator(n: Node | None) -> bool:
 
 
 def _cpp(fs: FileSymbols, root: Node, code: str) -> None:
-    fs.has_entrypoint = bool(re.search(r"\bint\s+main\s*\(", code))
     for n in walk(root):
         if n.type == "preproc_include":
             p = n.child_by_field_name("path")
@@ -292,6 +311,8 @@ def _cpp(fs: FileSymbols, root: Node, code: str) -> None:
                     owner=owner,
                 )
             )
+    if any(f.name == "main" and f.owner is None for f in fs.functions):
+        fs.entry_kind, fs.has_entrypoint = "main", True
 
 
 def _cpp_class(path: str, n: Node, name: str) -> ClassInfo:

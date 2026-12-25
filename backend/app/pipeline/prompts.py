@@ -7,7 +7,10 @@ GENERAL_RULES = (
   of null/exceptions, iterators where they keep the code clear.
 - Read all input from stdin and write all output to stdout, like the original.
 - Python ints never overflow: use i64 only when values are clearly bounded, otherwise i128 or num_bigint::BigInt.
-- Python // and % floor toward negative infinity: use div_euclid / rem_euclid when operands can be negative.
+- Python // and % floor toward negative infinity. div_euclid / rem_euclid match that only for a positive divisor; write
+  a floor division helper when the divisor can be negative.
+- Arithmetic overflow panics in this crate (also in release). Where the original relies on wrapping, use wrapping_*.
+- Never leave todo!() or unimplemented!() behind, and never leave out a function because it looks unused.
 - Python dict iteration follows insertion order; Rust HashMap does not. Keep the original order where output depends on it.
 - Allowed crates (already declared in Cargo.toml when the contract lists them): """
     + ", ".join(ALLOWED_CRATES)
@@ -244,3 +247,33 @@ FIRST line is `// file: <path>` (complete files).
 
 Output:
 {errors}"""
+
+
+# ---------------------------------------------------------------- inputs beyond stdin, libraries, completeness
+
+CASE_FORMAT = """
+
+{args}{files}Each array element may be an object instead of a string:
+{{"stdin": "<text>", "args": ["<argument>", "..."], "files": {{"<relative name>": "<content before the run>"}}}}
+Leave out the keys that are not needed. `args` does not include the program name."""
+
+LIBRARY_PY_RULES = (
+    "This is a library without a main program. Write the harness as a separate script in the project's root directory. Import "
+    'what you need from these modules: {modules}. Put the program under `if __name__ == "__main__":` and read the calls from '
+    "sys.stdin. With no input it must exit normally."
+)
+LIBRARY_CPP_RULES = (
+    "This is a library without a main program. Write the harness as a separate .cpp file in the project's root directory. "
+    "#include these project headers as needed, with exactly these paths: {headers}. Declare functions that no header declares yourself. Write `int main()` that reads the calls "
+    "from std::cin. With no input it must return 0."
+)
+
+FIX_STUBS = """{count} function bodies are still `todo!()` or `unimplemented!()`. They compile but panic when called, so the
+migration is not finished. Implement every one of them from the original source. Reply with every file you change, each in
+its own ```rust block whose FIRST line is `// file: src/<name>.rs`, complete (not a diff)."""
+
+ADD_MISSING = """These parts of the original have no counterpart in the Rust file. Add them, with the same behaviour, even if nothing
+calls them yet; keep the original names (functions in snake_case) and leave the rest of the file as it is.
+{names}
+
+Reply with ONE ```rust block whose FIRST line is `// file: <path>` as shown above, containing the complete file."""

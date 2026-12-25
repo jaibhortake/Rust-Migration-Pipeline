@@ -1,6 +1,6 @@
 """Benchmark the pipeline against a one-shot LLM baseline and against itself with one feature switched off.
 
-    cd backend && .venv/Scripts/python -m scripts.benchmark [--configs full,baseline,no-contract,...] [--only NAME] [--limit N]
+    cd backend && uv run python -m scripts.benchmark [--configs full,baseline,no-contract,...] [--only NAME] [--limit N]
 
 Configurations:
   full          everything on
@@ -10,6 +10,8 @@ Configurations:
   no-minimize   failing inputs are not shrunk before the repair prompt
   no-repair     no behavioural repair rounds: translate, fix compile errors, compare once
   no-unit       skip the function-level check
+  no-enrich     no descriptions of the source units and their target
+  no-skills     no skill files in the translation prompt
 
 Every configuration is scored on its own recorded tests; the baseline is scored on the full run's tests, so it is judged
 on the same inputs. Results are cached in SQLite by prompt, so re-runs are cheap. Writes backend/benchmark_results.json.
@@ -18,16 +20,13 @@ on the same inputs. Results are cached in SQLite by prompt, so re-runs are cheap
 import argparse
 import asyncio
 import json
-import shutil
-import tempfile
 import time
-from pathlib import Path
 
 from app.analysis.project import build_project
 from app.config import ROOT, settings
-from app.llm.client import chat
+from app.llm.client import available_providers, chat
 from app.pipeline import prompts
-from app.pipeline.runner import WORKSPACE, cargo_toml, compare, extract_block, run_migration
+from app.pipeline.runner import cargo_toml, extract_block, judge, run_migration
 from app.sandbox import make_sandbox
 
 SAMPLES = ROOT / "samples"
@@ -41,6 +40,8 @@ ABLATIONS = {
     "no-items": "items",
     "no-ub": "ub",
     "no-bridge": "bridge",
+    "no-enrich": "enrich",
+    "no-skills": "skills",
 }
 
 
@@ -58,27 +59,35 @@ def collect() -> list[tuple[str, str, dict[str, str]]]:
 async def baseline(files: dict[str, str], language: str, tests: list[dict]) -> dict:
     src = "\n\n".join(f"// ===== {p}\n{t}" for p, t in files.items())
     text = await chat([{"role": "system", "content": prompts.BASELINE_SYSTEM}, {"role": "user", "content": f"Language: {language}\n\n{src}"}])
-    WORKSPACE.mkdir(exist_ok=True)
-    d = Path(tempfile.mkdtemp(dir=WORKSPACE))
-    sb = make_sandbox(d)
+    sb = make_sandbox()
     out = {"status": "compile_failed", "tests_passed": 0, "tests_total": len(tests)}
     try:
-        (d / "rust" / "src").mkdir(parents=True)
-        (d / "rust" / "Cargo.toml").write_text(cargo_toml([]))
-        (d / "rust" / "src" / "main.rs").write_text(extract_block(text))
         await sb.start()
-        cmd = ["cargo", "build", "--release", "--quiet"] + (["--offline"] if sb.name == "docker" else [])
+        await sb.write_files("rust", {"Cargo.toml": cargo_toml([]), "src/main.rs": extract_block(text)})
+        cmd = ["cargo", "build", "--release", "--quiet", "--offline"]
         if not (await sb.run(cmd, "rust", timeout=settings.build_timeout_s)).ok:
             return out
         passed = 0
         for t in tests:
-            r = await sb.run([sb.rust_exe()], "rust", t["stdin"])
-            passed += r.ok and compare(t["expected"], r.stdout) != "diff"
+            await sb.write_files("run", t.get("files", {}), clean=True)
+            r = await sb.run([sb.rust_exe(), *t.get("args", [])], "run", t["stdin"])
+            if "expected_files" in t:
+                r.files, _ = await sb.read_tree("run")
+            passed += judge(t, r) != "diff"
         out.update(tests_passed=passed, status="equivalent" if passed == len(tests) else "partial")
         return out
     finally:
         await sb.stop()
-        shutil.rmtree(d, ignore_errors=True)
+
+
+def active_model() -> str:
+    first = next(iter(available_providers()), "")
+    return {
+        "anthropic": settings.anthropic_model,
+        "azure": settings.azure_openai_model,
+        "groq": settings.groq_model,
+        "ollama": settings.ollama_chat_model,
+    }.get(first, "none")
 
 
 async def quiet(*_a) -> None:
@@ -172,7 +181,7 @@ async def main() -> None:
         json.dumps(
             {
                 "generated": time.strftime("%Y-%m-%d %H:%M"),
-                "model": settings.groq_model,
+                "model": active_model(),
                 "configs": configs,
                 "rows": rows,
                 "totals": totals,

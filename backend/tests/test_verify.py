@@ -10,7 +10,7 @@ from app.verify.quality import parse_clippy, score
 
 
 def test_compare_exact_numeric_diff():
-    assert compare("a 1\nb\n", "a 1  \nb") == "exact"
+    assert compare("a 1\nb\n", "a 1  \nb") == "whitespace"
     assert compare("x 0.30000000000000004", "x 0.3") == "numeric"
     assert compare("x 0.31", "x 0.3") == "diff"
     assert compare("1 2", "1 2 3") == "diff"

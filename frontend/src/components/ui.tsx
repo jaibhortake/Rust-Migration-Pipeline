@@ -136,6 +136,7 @@ export const statusMeta: Record<string, { label: string; tone: Tone; dot: string
   partial: { label: 'Partial match', tone: 'amber', dot: 'bg-amber-500' },
   compile_failed: { label: 'Did not compile', tone: 'red', dot: 'bg-red-500' },
   failed: { label: 'Failed', tone: 'red', dot: 'bg-red-500' },
+  cancelled: { label: 'Stopped', tone: 'zinc', dot: 'bg-zinc-400' },
   interrupted: { label: 'Interrupted', tone: 'zinc', dot: 'bg-zinc-400' },
 }
 

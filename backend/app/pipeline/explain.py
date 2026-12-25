@@ -41,7 +41,16 @@ EXPLANATIONS: list[tuple[str, str, str, list[str]]] = [
         r"no usable test inputs",
         "Could not produce test inputs",
         "Every generated input was rejected by the original program.",
-        ["Add a short comment at the top of the file describing the expected input format."],
+        [
+            "Add a short comment at the top of the file describing the expected input format, arguments or files.",
+            "The program must exit normally (exit code 0) on valid input; runs that end in an error are not compared.",
+        ],
+    ),
+    (
+        r"driver for the library",
+        "Could not call the library's functions",
+        "The project has no main program, and no working test driver could be generated that calls its functions.",
+        ["Add a small main program that uses the library, then migrate again."],
     ),
     (
         r"driver",
@@ -52,8 +61,8 @@ EXPLANATIONS: list[tuple[str, str, str, list[str]]] = [
     (
         r"LLM unavailable|repair stopped",
         "The language model could not be reached",
-        "A call to the hosted model failed after retries (network, rate limit or outage). Everything before that point is kept.",
-        ["Check your internet connection and GROQ_API_KEY, then press Run again; cached answers are reused."],
+        "A call to the model failed after retries (network, key, quota, outage or the per-job call limit). Everything before that point is kept.",
+        ["Check the provider on the Settings page, then resume the job; it continues from the last checkpoint."],
     ),
     (
         r"does not compile",
@@ -63,6 +72,24 @@ EXPLANATIONS: list[tuple[str, str, str, list[str]]] = [
             "Open the pipeline step to read the compiler errors.",
             "Edit the class/library mappings (for example change a trait to an enum) and run again.",
         ],
+    ),
+    (
+        r"bodies are unfinished",
+        "Some functions were not written",
+        "The crate compiles, but some function bodies are still todo!() and panic when called.",
+        ["Search the crate for todo!() and complete those functions, or run again."],
+    ),
+    (
+        r"[Ss]andbox|Docker",
+        "The sandbox is not available",
+        "Docker could not start or lost the container in which your code is built and run.",
+        ["Start Docker, run the setup script if the image is missing, then resume the job."],
+    ),
+    (
+        r"stopped by the user",
+        "Stopped",
+        "You stopped this migration.",
+        ["Resume it to continue from the last finished module."],
     ),
     (
         r"tests match after all repair rounds",
@@ -108,7 +135,13 @@ def explain(result: dict) -> dict:
                 f"Function-level check: {unit['tests_total'] - unit['tests_passed']} of {unit['tests_total']} direct-call sequences "
                 "differ (see that section); confidence is capped at medium."
             )
-        if result.get("confidence") in ("low", "medium"):
+        ev = result.get("evidence") or {}
+        if missing := (result.get("conformance") or {}).get("missing"):
+            names = ", ".join(m["name"] for m in missing[:5])
+            steps.append(f"{len(missing)} parts of the original have no Rust counterpart ({names}); confidence is capped at medium.")
+        if ev.get("rejected"):
+            steps.append(f"{ev['rejected']} inputs made the original exit with an error. Error handling was not compared: review it by hand.")
+        if result.get("confidence") in ("low", "medium") and ev.get("uncovered"):
             steps.append("Some lines were never executed by any test: review them by hand (listed in the report).")
         return {"title": title, "detail": detail, "next_steps": steps}
     for pat, title, detail, steps in EXPLANATIONS:

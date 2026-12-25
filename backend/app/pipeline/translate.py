@@ -56,6 +56,11 @@ def _fn_extent(src: str, start: int) -> int | None:
             j = src.find("*/", i + 2)
             i = n if j < 0 else j + 2
             continue
+        raw = re.compile(r'b?r(#*)"').match(src, i) if c in "br" and not (i and (src[i - 1].isalnum() or src[i - 1] == "_")) else None
+        if raw:  # r#"..."#: no escapes, ends at the matching number of #
+            j = src.find('"' + raw.group(1), raw.end())
+            i = n if j < 0 else j + 1 + len(raw.group(1))
+            continue
         if c == '"':
             i += 1
             while i < n and src[i] != '"':
@@ -63,7 +68,7 @@ def _fn_extent(src: str, start: int) -> int | None:
             i += 1
             continue
         if c == "'" and i + 2 < n and (src[i + 2] == "'" or src[i + 1] == "\\"):
-            j = src.find("'", i + 2)
+            j = src.find("'", i + 3 if src[i + 1] == "\\" else i + 2)
             i = n if j < 0 else j + 1
             continue
         if c == "{":
@@ -76,39 +81,67 @@ def _fn_extent(src: str, start: int) -> int | None:
     return None
 
 
-def marked_functions(src: str) -> dict[str, tuple[int, int]]:
-    """name -> (start of marker line, end of fn) for every `// @fn` marker in src."""
-    out: dict[str, tuple[int, int]] = {}
+def _marked(src: str) -> list[tuple[str, int, int]]:
+    """(name, start of marker line, end of fn) for every `// @fn` marker, in source order. C++ overloads share a name."""
+    out = []
     for m in MARK.finditer(src):
         end = _fn_extent(src, m.end())
         if end is not None:
-            out[m.group(1)] = (m.start(), end)
+            out.append((m.group(1), m.start(), end))
     return out
+
+
+def marked_functions(src: str) -> dict[str, tuple[int, int]]:
+    """name -> (start of marker line, end of fn); for overloads, the last one."""
+    return {name: (s, e) for name, s, e in _marked(src)}
+
+
+def marked_code(src: str, names: list[str]) -> str:
+    """The text of every marked fn (all overloads) with one of these names."""
+    return "\n\n".join(src[s:e] for name, s, e in _marked(src) if name in names)
+
+
+def _fn_name(body: str) -> str:
+    m = re.search(r"\bfn\s+(\w+)", body)
+    return m.group(1) if m else ""
 
 
 def replace_marked(skeleton: str, replacement: str) -> tuple[str, list[str], list[str]]:
     """Replace every marked fn in `skeleton` that also appears in `replacement`; returns (new text, replaced, unknown).
+    Overloads share a marker name, so they are matched by their Rust fn name first and then by position.
     Unknown markers (helpers the model added) are appended after the last fn of the same owner, else at the end."""
-    new_fns = marked_functions(replacement)
     replaced: list[str] = []
     unknown: list[str] = []
     text = skeleton
-    for name, (s, e) in sorted(new_fns.items(), key=lambda kv: -kv[1][0]):
-        body = replacement[s:e]
-        have = marked_functions(text)
-        if name in have:
-            hs, he = have[name]
-            text = text[:hs] + body + text[he:]
-            replaced.append(name)
+    slots = _marked(skeleton)
+    free = list(range(len(slots)))
+    edits: list[tuple[int, int, str]] = []
+    extra: list[tuple[str, str]] = []
+    pending = [(name, replacement[s:e]) for name, s, e in _marked(replacement)]
+    for exact in (True, False):
+        rest = []
+        for name, body in pending:
+            hit = next((i for i in free if slots[i][0] == name and (not exact or _fn_name(skeleton[slots[i][1] : slots[i][2]]) == _fn_name(body))), None)
+            if hit is None:
+                rest.append((name, body))
+                continue
+            free.remove(hit)
+            edits.append((slots[hit][1], slots[hit][2], body))
+            if name not in replaced:
+                replaced.append(name)
+        pending = rest
+    extra = pending
+    for s, e, body in sorted(edits, reverse=True):
+        text = text[:s] + body + text[e:]
+    for name, body in extra:
+        unknown.append(name)
+        owner = name.split(".")[0]
+        siblings = [e for n, _, e in _marked(text) if n.split(".")[0] == owner]
+        if siblings:
+            ins = max(siblings)
+            text = text[:ins] + "\n\n" + body + text[ins:]
         else:
-            unknown.append(name)
-            owner = name.split(".")[0]
-            siblings = [(hs, he) for n, (hs, he) in have.items() if n.split(".")[0] == owner]
-            if siblings:
-                ins = max(he for _, he in siblings)
-                text = text[:ins] + "\n\n" + body + text[ins:]
-            else:
-                text = text.rstrip() + "\n\n" + body + "\n"
+            text = text.rstrip() + "\n\n" + body + "\n"
     return text, replaced, unknown
 
 
@@ -134,12 +167,31 @@ def markers_for_item(skeleton: str, item: Item) -> list[str]:
     return out
 
 
+_STUB = re.compile(r"\b(?:todo|unimplemented)!\s*[(\[{]")
+
+
+def _code_only(src: str) -> str:
+    src = re.sub(r"/\*.*?\*/|//[^\n]*", "", src, flags=re.S)
+    return re.sub(r'"(?:\\.|[^"\\])*"', '""', src, flags=re.S)
+
+
 def todo_count(src: str) -> int:
-    return len(re.findall(r"\btodo!\(\)", src))
+    """Function bodies that were never written. They compile, so only this check stops them from being delivered."""
+    return len(_STUB.findall(_code_only(src)))
 
 
-def plan_items(language: str, files: dict[str, str]) -> list[Item]:
-    return order_items(extract_items(language, files))
+def plan_items(language: str, files: dict[str, str], is_entry: bool = False) -> list[Item]:
+    items = extract_items(language, files)
+    if is_entry and language == "python":
+        # The entry file's top-level statements are the program itself: they belong to `fn main`.
+        glob = next((it for it in items if it.kind == "globals"), None)
+        main = next((it for it in items if it.id == "main" and it.kind == "function"), None)
+        if glob is not None and main is not None:
+            main.source += "\n\n# top-level statements of the file\n" + glob.source
+            main.deps = [i.id for i in items if i.id not in ("main", "globals") and re.search(rf"\b{re.escape(i.id)}\b", main.source)]
+        elif glob is not None:
+            items.append(Item("main", "function", glob.file, glob.start, glob.end, glob.source, [i.id for i in items if i.kind != "globals"]))
+    return order_items(items)
 
 
 def use_items(language: str, files: dict[str, str]) -> bool:
@@ -155,7 +207,7 @@ def item_prompt(lang: str, unit: str, item: Item, skeleton: str, done: list[str]
         item=item.id,
         unit=unit,
         contract=contract,
-        skeleton=skeleton[:30000],
+        skeleton=skeleton,
         done=", ".join(done) if done else "(none yet)",
-        source=item.source[:20000],
+        source=item.source,
     )

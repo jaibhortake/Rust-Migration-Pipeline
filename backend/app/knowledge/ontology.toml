@@ -1,0 +1,56 @@
+# What each source concept becomes in the target, and where generated code goes. One agreed answer for the whole project:
+# it is given to the translator, used to check the result (verify/conformance.py) and shipped with it.
+# Override it without editing this file: put an ontology.toml in the directory named by KNOWLEDGE_DIR.
+version = 1
+target_language = "Rust"
+architecture = "One Cargo crate. One Rust module per source module, in the same dependency direction. No global mutable state."
+
+[skeleton]
+entry = "src/main.rs"
+module = "src/{module}.rs"
+library = "src/lib.rs"
+tests = "tests/golden.rs"
+bridge = "bridges/{module}/"
+
+# required = true: a source node of this kind without a counterpart in the generated code is reported as skipped
+[[concept]]
+source = "Module"
+target = "Rust module"
+rule = "A Python file, or a C++ header with its source, becomes one file. Items other modules use are `pub`."
+required = true
+
+[[concept]]
+source = "Class"
+target = "struct, enum or trait (see the class map)"
+rule = "Keep the class name. Data goes in fields, behaviour in `impl`. Interfaces become traits; inheritance becomes composition."
+required = true
+
+[[concept]]
+source = "Function"
+target = "fn"
+rule = "Keep the name in snake_case. Constructors become `new`. Operators and special methods become trait impls."
+required = true
+
+[[concept]]
+source = "Field"
+target = "struct field"
+rule = "Private unless another module reads it."
+required = false
+
+[[concept]]
+source = "Library"
+target = "std or an allowed crate (see the library map)"
+rule = "No crate outside the allow-list."
+required = false
+
+[[concept]]
+source = "DataFile"
+target = "std::fs access with the same relative path"
+rule = "Read and write the same bytes, in the same order."
+required = false
+
+[[concept]]
+source = "Stream"
+target = "std::io, locked and buffered"
+rule = "Output must match byte for byte."
+required = false

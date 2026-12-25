@@ -1,10 +1,13 @@
-import Editor from '@monaco-editor/react'
 import { useEffect, useRef, useState } from 'react'
 import { api, type Example, type Lang } from '../api'
+import { Editor } from '../components/Code'
 import { Alert, Badge, Button, Card, cx, Icon, Spinner, Tabs } from '../components/ui'
 import type { Theme } from '../hooks'
 
-const SOURCE_RE = /(\.(py|cpp|cc|cxx|h|hpp|hh|hxx|zip)|(^|\/)(requirements\.txt|CMakeLists\.txt))$/i
+const SOURCE_RE = /(\.(py|cpp|cc|cxx|h|hpp|hh|hxx|ipp|tpp|inl|zip)|(^|\/)(requirements\.txt|CMakeLists\.txt))$/i
+
+type Limits = Record<string, number | string>
+const pathOf = (f: File) => (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name
 
 export default function NewProject({ theme, onCreated, onError }: { theme: Theme; onCreated: (id: string) => void; onError: (e: unknown) => void }) {
   const [mode, setMode] = useState<'paste' | 'upload'>('paste')
@@ -18,14 +21,16 @@ export default function NewProject({ theme, onCreated, onError }: { theme: Theme
   const [err, setErr] = useState('')
   const [drag, setDrag] = useState(false)
   const input = useRef<HTMLInputElement>(null)
+  const folder = useRef<HTMLInputElement>(null)
+  const [limits, setLimits] = useState<Limits | null>(null)
 
-  useEffect(() => { api.examples().then(setExamples).catch(onError) }, [onError])
+  useEffect(() => { api.examples().then(setExamples).catch(onError); api.settings().then(s => setLimits(s.limits)).catch(() => {}) }, [onError])
 
   const addFiles = (list: FileList | File[]) => {
     const ok = Array.from(list).filter(f => SOURCE_RE.test(f.name))
     if (!ok.length) { setErr('Choose .py, .cpp/.h files, requirements.txt, CMakeLists.txt or a .zip of a project.'); return }
     setErr(''); setPicked(null); setMode('upload')
-    setFiles(prev => [...prev.filter(p => !ok.some(o => o.name === p.name)), ...ok])
+    setFiles(prev => [...prev.filter(p => !ok.some(o => pathOf(o) === pathOf(p))), ...ok])
   }
 
   const pick = (ex: Example) => {
@@ -92,15 +97,18 @@ export default function NewProject({ theme, onCreated, onError }: { theme: Theme
                   drag ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/10' : 'border-zinc-300 hover:border-zinc-400 dark:border-zinc-700')}>
                 <span className="text-zinc-400">{Icon.upload}</span>
                 <div className="font-medium">Drop source files or a .zip here</div>
-                <div className="text-sm text-zinc-500">.py or .cpp/.h · optional requirements.txt / CMakeLists.txt · up to 60 files · 1 MB · one language per project</div>
-                <input ref={input} type="file" multiple accept=".py,.cpp,.cc,.cxx,.h,.hpp,.hh,.hxx,.zip,.txt" className="hidden"
+                <div className="text-sm text-zinc-500">.py or .cpp/.h · optional requirements.txt / CMakeLists.txt · {limits && <>up to {limits.max_files} files · {limits.max_upload_mb} MB · </>}one language per project</div>
+                <Button size="sm" onClick={e => { e.stopPropagation(); folder.current?.click() }}>Choose a folder</Button>
+                <input ref={folder} type="file" multiple {...{ webkitdirectory: '' }} className="hidden"
+                  onClick={e => e.stopPropagation()} onChange={e => { if (e.target.files) addFiles(e.target.files); e.target.value = '' }} />
+                <input ref={input} type="file" multiple accept=".py,.cpp,.cc,.cxx,.h,.hpp,.hh,.hxx,.ipp,.tpp,.inl,.zip,.txt" className="hidden" onClick={e => e.stopPropagation()}
                   onChange={e => { if (e.target.files) addFiles(e.target.files); e.target.value = '' }} />
               </div>
               {files.length > 0 && (
                 <ul className="mt-3 space-y-1.5">
                   {files.map(f => (
-                    <li key={f.name} className="flex items-center gap-2 rounded-lg bg-zinc-50 px-3 py-2 text-sm animate-slide-up dark:bg-zinc-800/60">
-                      {Icon.file}<span className="font-mono text-xs">{f.name}</span><span className="ml-auto text-xs text-zinc-400">{(f.size / 1024).toFixed(1)} KB</span>
+                    <li key={pathOf(f)} className="flex items-center gap-2 rounded-lg bg-zinc-50 px-3 py-2 text-sm animate-slide-up dark:bg-zinc-800/60">
+                      {Icon.file}<span className="font-mono text-xs">{pathOf(f)}</span><span className="ml-auto text-xs text-zinc-400">{(f.size / 1024).toFixed(1)} KB</span>
                       <button className="text-zinc-400 hover:text-red-500" aria-label={`Remove ${f.name}`} onClick={() => setFiles(fs => fs.filter(x => x !== f))}>{Icon.x}</button>
                     </li>
                   ))}
@@ -138,7 +146,7 @@ export default function NewProject({ theme, onCreated, onError }: { theme: Theme
               ))}
             </div>
           </Card>
-          <Alert tone="blue">Single functions without a <code>main</code> are fine: the pipeline generates a stdin/stdout driver first.</Alert>
+          <Alert tone="blue">Code without a <code>main</code> is fine: for a single function or a library, a small driver that calls it is generated first.</Alert>
         </div>
       </div>
     </div>

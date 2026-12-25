@@ -1,57 +1,43 @@
-# Code-to-Rust Migration Pipeline — Plan
+# Design
 
-## Goal
-A localhost web app: the user logs in, picks **C++** or **Python**, pastes or uploads code,
-and watches it get translated to Rust in real time. A translation is shown as **verified**
-only if it compiles and gives the same output as the original on test inputs.
+How the tool implements the migration methodology, and the decisions behind it. For use, see [README.md](README.md).
 
-## Stack (current versions)
-| Layer | Choice |
-|---|---|
-| Frontend | React 19, Vite 7, TypeScript, Tailwind CSS v4, Monaco Editor (side-by-side diff), TanStack Query |
-| Live updates | WebSocket (FastAPI native) |
-| Backend | Python 3.13, FastAPI, Pydantic v2, `uv` for dependencies |
-| Parsing | tree-sitter (C++, Python), Python `ast` |
-| LLM | Groq `openai/gpt-oss-120b` (main), Ollama `llama3.2` (fallback when Groq fails or is rate-limited) |
-| Toolchains | Rust stable (GNU), MinGW-w64 g++, all installed in `.tools/` |
-| Storage | SQLite (job history, cache of LLM responses) |
-| Auth | Single admin login from `.env`, signed session cookie |
-| Tests | pytest (backend), Vitest (frontend), a sample corpus of LeetCode-style problems |
+## Methodology
 
-## Pipeline stages (each streams its status to the UI)
-1. **Parse**: tree-sitter extracts functions, classes, includes and imports; rejects syntax errors early.
-2. **Analyze**: maps types and constructs with a rule table (`vector`→`Vec`, `dict`→`HashMap`,
-   exceptions→`Result`, …) and flags hard constructs (templates, raw pointers, `eval`, …).
-3. **Generate tests**: the LLM proposes test inputs; the **original** program is run on them to record
-   reference outputs. The reference comes from running the real code, never from the LLM.
-4. **Translate**: the LLM gets the source, the rule table and the analysis notes, and writes a Cargo project.
-5. **Compile-fix loop**: runs `cargo build` and `clippy`, feeds the errors back to the LLM, up to N attempts.
-6. **Verify**: runs the Rust binary on the same inputs and compares outputs (normalized for whitespace
-   and float precision). Mismatches go back to step 4, within a retry budget.
-7. **Report**: status (verified / compiles-only / failed), diff view, `unsafe` count, attempts, timings, download as zip.
+| Phase | What the methodology asks for | Where it is |
+|---|---|---|
+| 1. Parse | Deterministic parsing into a typed graph | `analysis/`, `knowledge/graph.py`, `knowledge/cfg.py` |
+| 2. Enrich | Source and target descriptions, control flow, tasks; additive, grounded, reviewable, repeatable | `pipeline/enrich.py`, "Understand" page |
+| 3. Ontology | What each source concept becomes; target skeleton | `knowledge/ontology.toml`, `mapping/`, "Map" page |
+| 4. Plan | Epics, stories, tasks in dependency order | `pipeline/plan.py`, "Plan" page |
+| 5. Generate | Deterministic scaffolding plus a model guided by skill files and the enriched context | `pipeline/runner.py`, `pipeline/translate.py`, `knowledge/skills/` |
+| 6. Verify | Structural mapping review, lint, automatic fixes, compile, behaviour, human sign-off | `verify/`, `pipeline/unit.py`, `pipeline/bridge.py`, "Review" page |
+| Deliver | The graph and its enrichment stay as living documentation | `pipeline/deliver.py` (`docs/` in the download) |
 
-## Sandboxing (localhost-only, but the app still runs code it was given)
-Each job runs in its own temp directory, with a timeout, an output size limit, and no shell interpolation.
+## Decisions
 
-## Folder layout
-```
-migration/
-  backend/   app/{api,pipeline,llm,toolchain,models}  tests/
-  frontend/  src/{pages,components,hooks}
-  samples/   cpp/  python/   (LeetCode-style problems with tests)
-  scripts/   setup-tools.ps1, cleanup-tools.ps1
-  Dockerfile, docker-compose.yml, README.md, .env (not committed)
-```
+**The graph is embedded, not a Neo4j server.** It is rebuilt from the source in milliseconds, so there is no second copy to keep in step and
+nothing else to install. `docs/graph.cypher` loads it into Neo4j for people who want to query it there.
 
-## Milestones
-1. Scaffold + set up toolchains in `.tools/` + health check page
-2. Pipeline for **Python→Rust** on 10 LeetCode-style samples, end to end
-3. **C++→Rust** on 10 samples
-4. Real-time UI: login, editor, live stage timeline, diff, history
-5. Hardening: retries, caching, rate-limit handling, Groq→Ollama fallback, tests, logging
-6. Multi-file / real-codebase mode (upload a zip, translate module by module in dependency order)
-7. Docs + Dockerfile, then you push to git; then `cleanup-tools.ps1` removes `.tools/`, the Rust
-   toolchain, `rustup`, caches and `node_modules`
+**Facts first, model second.** Structure comes from syntax trees, reference outputs from running the original, compile errors from rustc.
+The model describes and writes; it never decides whether something is correct. Relationships it claims that the graph does not have are dropped.
 
-## Success metric
-Percentage of samples **verified** (compiles and outputs match). Shown on a benchmark page in the UI.
+**Behaviour is judged on evidence that is reported.** Coverage, tolerated differences, dropped inputs, missing counterparts and unfinished
+bodies all appear in the report. Anything unverified is named rather than omitted.
+
+**Nothing is cut silently.** Source that does not fit a prompt is refused or named in it, and a reply may only change files the model was shown.
+
+**Both programs are untrusted.** They run in a container that shares nothing with the host. Model replies are untrusted too: paths, crates and
+decisions are checked against allowlists.
+
+**Release builds keep overflow checks.** Without them a value that outgrows its type would wrap silently in release and panic in `cargo test`.
+Set `overflow-checks = false` in the delivered `Cargo.toml` if you need the last bit of speed.
+
+**One process, SQLite.** The tool serves one person. Jobs run in the server process with a concurrency limit, and checkpoints make them
+resumable. Serving many people would need user accounts, a job queue with separate workers, and PostgreSQL; `db.py`, `sandbox.py` and the
+`Migration` class are the seams.
+
+## Not covered
+- Error exits: counted and reported, not compared.
+- Plain C and other languages: listed in the assessment, not migrated.
+- Network, GUI, databases, time, randomness: flagged as unsupported.

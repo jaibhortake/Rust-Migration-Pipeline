@@ -10,20 +10,23 @@ bridge sources, the build commands and the verdict, so a team can migrate module
 
 import re
 
-from app.analysis.project import CPP_HEADERS, CPP_SOURCES
+from app.analysis.project import is_cpp_header, is_cpp_source
 from app.config import settings
 from app.llm.client import LLMError
 from app.pipeline import prompts
+from app.verify import cases
 
 MAX_BRIDGES = 2
 
 
-def _files_from(text: str) -> dict[str, str]:
+def _files_from(text: str, allowed: set[str]) -> dict[str, str]:
+    """`// file: <path>` blocks, only for the paths that were asked for: the reply is untrusted, and its paths end up in
+    the sandbox and in the downloaded zip."""
     out: dict[str, str] = {}
     for b in re.findall(r"```[a-zA-Z+]*[ \t]*\n(.*?)```", text, re.DOTALL):
         m = re.match(r"\s*//\s*file:\s*(\S+)\s*\n", b)
-        if m:
-            out[m.group(1).lstrip("./")] = b[m.end() :].strip() + "\n"
+        if m and (path := m.group(1).removeprefix("./")) in allowed:
+            out[path] = b[m.end() :].strip() + "\n"
     return out
 
 
@@ -45,7 +48,6 @@ class BridgeBuilder:
     def __init__(self, migration):
         self.m = migration
         self.sb = migration.sb
-        self.d = migration.d
 
     async def run(self) -> list[dict]:
         results = []
@@ -77,33 +79,24 @@ class BridgeBuilder:
     def _crate_dir(self, uid: str, kind: str) -> str:
         return f"bridge_{uid}"
 
-    def _write_crate(self, uid: str, crate_type: str, lib_rs: str, extra: dict[str, str], name: str) -> None:
-        d = self.d / self._crate_dir(uid, crate_type)
-        import shutil
-
-        shutil.rmtree(d, ignore_errors=True)
-        (d / "src").mkdir(parents=True)
+    async def _write_crate(self, uid: str, crate_type: str, lib_rs: str, extra: dict[str, str], name: str) -> None:
         deps = ""
         if crate_type == "cdylib":
             deps = 'pyo3 = { version = "0.23", features = ["extension-module"] }\n'
         from app.mapping.libraries import crates_for
 
         deps += "".join(x + "\n" for x in crates_for(self.m.mappings.get("libraries", [])))
-        (d / "Cargo.toml").write_text(
-            f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n\n[lib]\nname = "{name}"\ncrate-type = ["{crate_type}"]\n\n'
-            f"[dependencies]\n{deps}\n[profile.release]\nopt-level = 2\n",
-            encoding="utf-8",
-        )
+        files = {
+            "Cargo.toml": f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n\n[lib]\nname = "{name}"\ncrate-type = ["{crate_type}"]\n\n'
+            f"[dependencies]\n{deps}\n[profile.release]\nopt-level = 2\noverflow-checks = true\n"
+        }
         # the migrated modules the bridged unit depends on come along, so `crate::<dep>` keeps resolving
-        mods = [p[4:-3] for p in self.m.rust if p not in ("src/main.rs", "src/harness.rs")]
-        for mod in mods:
-            (d / "src" / f"{mod}.rs").write_text(self.m.rust[f"src/{mod}.rs"], encoding="utf-8", newline="\n")
+        mods = [p[4:-3] for p in self.m.rust if p != "src/main.rs"]
+        files |= {f"src/{mod}.rs": self.m.rust[f"src/{mod}.rs"] for mod in mods}
         header = "#![allow(dead_code, unused_imports, clippy::all)]\n" + "".join(f"pub mod {mod};\n" for mod in mods)
-        (d / "src" / "lib.rs").write_text(header + lib_rs, encoding="utf-8", newline="\n")
-        for path, text in extra.items():
-            f = d / path
-            f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(text, encoding="utf-8", newline="\n")
+        files["src/lib.rs"] = header + lib_rs
+        self.crate_files = {f"bridge/{k}": v for k, v in files.items()}  # what is delivered builds exactly like what was tested
+        await self.sb.write_files(self._crate_dir(uid, crate_type), {**files, **extra}, clean=True)
 
     async def _build(self, uid: str, crate_type: str):
         cmd = ["cargo", "build", "--release", "--quiet", "--color", "never", "--offline"]
@@ -120,14 +113,14 @@ class BridgeBuilder:
             unit=uid,
             names=", ".join(names) or "(whatever the module defines)",
             api=self._api(uid),
-            source=self.m.project.files[src_path][:20000],
+            source=self.m.project.files[src_path],
         )
         from app.pipeline.runner import extract_block, extract_files
 
         lib = extract_block(await self.m.ask(prompts.TRANSLATE_SYSTEM.format(lang="Python"), task))
         err = ""
         for attempt in range(3):
-            self._write_crate(uid, "cdylib", lib, {}, modname)
+            await self._write_crate(uid, "cdylib", lib, {}, modname)
             r = await self._build(uid, "cdylib")
             if r.ok:
                 break
@@ -145,24 +138,14 @@ class BridgeBuilder:
             )
             lib = extract_files(fix, "src/lib.rs").get("src/lib.rs") or lib
         # hybrid: the original program with <modname>.py replaced by the extension module
-        hy = self.d / "hybrid"
-        import shutil
-
-        shutil.rmtree(hy, ignore_errors=True)
-        hy.mkdir()
-        for p, t in self.m.project.files.items():
-            if p == src_path:
-                continue
-            f = hy / p
-            f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(t, encoding="utf-8", newline="\n")
+        await self.sb.write_files("hybrid", {p: t for p, t in self.m.project.files.items() if p != src_path}, clean=True)
         so_src = f"{self.sb.target_dir}/release/lib{modname}.so"
-        cp = await self.sb.run(["cp", so_src, f"/work/hybrid/{src_path[:-3]}.so"], ".")
+        cp = await self.sb.run(["cp", so_src, f"{self.sb.root}/hybrid/{src_path[:-3]}.so"], ".")
         if not cp.ok:
             return {"unit": uid, "status": "build_failed", "reason": "extension module not produced", "files": {"bridge/src/lib.rs": lib}}
-        passed, failures = await self._run_hybrid(["python3", self.m.entry_files[0]], "hybrid")
+        passed, failures = await self._run_hybrid(["python3", f"{self.sb.root}/hybrid/{self.m.entry_files[0]}"])
         status = "verified" if passed == len(self.m.cases) else "mismatch"
-        files = {"bridge/src/lib.rs": lib, "bridge/README.md": self._py_readme(modname, uid)}
+        files = {**self.crate_files, "bridge/README.md": self._py_readme(modname, uid)}
         return {
             "unit": uid,
             "status": status,
@@ -192,13 +175,13 @@ class BridgeBuilder:
     # ------------------------------------------------------------ c++
     async def _cpp(self, u: dict) -> dict:
         uid = u["id"]
-        header = next((f for f in u["files"] if f.endswith(CPP_HEADERS)), None)
+        header = next((f for f in u["files"] if is_cpp_header(f)), None)
         if header is None:
             return {"unit": uid, "status": "skipped", "reason": "unit has no header to re-implement", "files": {}}
-        task = prompts.CPP_BRIDGE_TASK.format(unit=uid, header=header, api=self._api(uid), header_src=self.m.project.files[header][:20000])
+        task = prompts.CPP_BRIDGE_TASK.format(unit=uid, header=header, api=self._api(uid), header_src=self.m.project.files[header])
         text = await self.m.ask(prompts.TRANSLATE_SYSTEM.format(lang="C++"), task)
-        files = _files_from(text)
         need = {"src/ffi.rs", f"bridge/{uid}_bridge.h", f"bridge/{uid}_bridge.cpp"}
+        files = _files_from(text, need)
         if not need <= set(files):
             return {
                 "unit": uid,
@@ -208,7 +191,7 @@ class BridgeBuilder:
             }
         err = ""
         for attempt in range(3):
-            self._write_crate(
+            await self._write_crate(
                 uid,
                 "staticlib",
                 "pub mod ffi;\n",
@@ -232,10 +215,10 @@ class BridgeBuilder:
                 prompts.TRANSLATE_SYSTEM.format(lang="C++"),
                 "\n\n".join(f"```\n// file: {k}\n{v}```" for k, v in files.items()) + "\n\n" + prompts.FIX_BRIDGE.format(errors=err[-5000:]),
             )
-            files.update(_files_from(fix))
-        passed, failures = await self._run_hybrid(["./hybrid_bin"], "hybrid")
+            files.update(_files_from(fix, need))
+        passed, failures = await self._run_hybrid([f"{self.sb.root}/hybrid/hybrid_bin"])
         status = "verified" if passed == len(self.m.cases) else "mismatch"
-        out = {f"bridge/{k}": v for k, v in files.items()}
+        out = {**self.crate_files, **{f"bridge/{k}": v for k, v in files.items()}}
         out["bridge/README.md"] = (
             f"# Bridge for C++ unit `{uid}`\n\n`src/ffi.rs` exposes the Rust module through a C ABI; `bridge/{uid}_bridge.cpp` implements\n"
             f"the original `{header}` on top of it, so every other translation unit compiles unchanged.\n\n"
@@ -253,23 +236,12 @@ class BridgeBuilder:
 
     async def _link_hybrid(self, u: dict, header: str, files: dict[str, str]):
         uid = u["id"]
-        hy = self.d / "hybrid"
-        import shutil
-
-        shutil.rmtree(hy, ignore_errors=True)
-        hy.mkdir()
         unit_files = set(u["files"])
-        for p, t in self.m.project.files.items():
-            if p in unit_files and p.endswith(CPP_SOURCES):
-                continue  # the Rust version replaces this translation unit
-            f = hy / p
-            f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(t, encoding="utf-8", newline="\n")
-        for k in (f"bridge/{uid}_bridge.h", f"bridge/{uid}_bridge.cpp"):
-            f = hy / k
-            f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(files[k], encoding="utf-8", newline="\n")
-        sources = [p for p in self.m.project.files if p.endswith(CPP_SOURCES) and p not in unit_files] + [f"bridge/{uid}_bridge.cpp"]
+        # the Rust version replaces the unit's own .cpp
+        keep = {p: t for p, t in self.m.project.files.items() if not (p in unit_files and is_cpp_source(p))}
+        mine = {k: files[k] for k in (f"bridge/{uid}_bridge.h", f"bridge/{uid}_bridge.cpp")}
+        await self.sb.write_files("hybrid", {**keep, **mine}, clean=True)
+        sources = [p for p in self.m.project.files if is_cpp_source(p) and p not in unit_files] + [f"bridge/{uid}_bridge.cpp"]
         base = getattr(self.m, "cpp_base", ["g++", "-std=c++20", "-I", "."])
         lib_dir = f"{self.sb.target_dir}/release"
         return await self.sb.run(
@@ -278,15 +250,15 @@ class BridgeBuilder:
             timeout=settings.build_timeout_s,
         )
 
-    async def _run_hybrid(self, cmd: list[str], cwd: str) -> tuple[int, list[dict]]:
-        from app.pipeline.runner import compare
+    async def _run_hybrid(self, cmd: list[str]) -> tuple[int, list[dict]]:
+        from app.pipeline.runner import judge
 
         passed = 0
         failures: list[dict] = []
         for c in self.m.cases:
-            r = await self.sb.run(cmd, cwd, c["stdin"])
-            if r.ok and compare(c["expected"], r.stdout) != "diff":
+            r = await self.m.run_case(cmd, c)
+            if judge(c, r) != "diff":
                 passed += 1
             else:
-                failures.append({"stdin": c["stdin"][:800], "expected": c["expected"][:800], "actual": (r.stdout + r.stderr[-300:])[:800]})
+                failures.append({"stdin": cases.show(c, 800), "expected": c["expected"][:800], "actual": (r.stdout + r.stderr[-300:])[:800]})
         return passed, failures

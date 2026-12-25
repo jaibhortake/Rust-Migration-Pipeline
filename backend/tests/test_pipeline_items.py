@@ -1,24 +1,14 @@
 """Per-item translation and the PyO3 bridge, end to end in the Docker sandbox with a scripted fake LLM."""
 
 import json
-import subprocess
 
-import pytest
+from conftest import needs_docker
 
 from app.analysis.project import build_project
 from app.config import settings
 from app.pipeline import prompts, runner
 
-
-def _image_ready() -> bool:
-    try:
-        r = subprocess.run(["docker", "image", "inspect", settings.sandbox_image], capture_output=True, timeout=20)
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return r.returncode == 0
-
-
-pytestmark = pytest.mark.skipif(not _image_ready(), reason="sandbox image not built")
+pytestmark = needs_docker
 
 PROGRAM = """import sys
 

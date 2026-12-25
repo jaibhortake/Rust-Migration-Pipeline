@@ -4,12 +4,13 @@ import re
 
 from app.analysis.graph import build_graph
 from app.analysis.manifest import import_name
-from app.analysis.project import Project
+from app.analysis.project import Project, is_cpp_header
 from app.analysis.risks import SEVERITY_WEIGHT, find_risks
 from app.analysis.symbols import FileSymbols, extract
+from app.config import settings
 from app.mapping.classes import map_classes
 from app.mapping.libraries import map_libraries
-from app.mapping.types import map_types
+from app.mapping.types import _strip_comments, map_types
 
 MANUAL_LOC_PER_HOUR = 30  # rough industry figure for careful manual porting incl. tests
 
@@ -21,19 +22,39 @@ def looks_like_source(language: str, code: str) -> bool:
     return bool(re.search(r"^\s*(def|class|import|from|for|while|if|print)\b|\w\s*=\s*\S", code, re.M))
 
 
-STDIN_RE = {
-    "cpp": re.compile(r"\b(cin|scanf|getline|getchar|gets|fgets|fread|read)\s*\(|\bcin\b|\bstdin\b|istream_iterator|\bstd::cin\b"),
-    "python": re.compile(r"\binput\s*\(|\bstdin\b|fileinput"),
+INPUT_RE = {
+    "cpp": {
+        "stdin": re.compile(
+            r"\b(cin|wcin|stdin)\b|\b(scanf|scanf_s|getline|gets|gets_s|getchar\w*|_?getch)\s*\(|/dev/stdin|\bSTDIN_FILENO\b|\bread\s*\(\s*0\b"
+        ),
+        "args": re.compile(r"\bargv\b|\bgetopt(_long)?\s*\("),
+        "files": re.compile(r"\b[io]?fstream\b|\bf(re)?open\s*\(|\bfilesystem\b"),
+    },
+    "python": {
+        "stdin": re.compile(r"\binput\s*\(|\bstdin\b|\bfileinput\b|\bopen\s*\(\s*0\b|/dev/stdin|\bos\.read\s*\(\s*0\b"),
+        "args": re.compile(r"\bargv\b|\b(argparse|optparse|getopt|click|typer|fire)\b"),
+        "files": re.compile(r"(?<![\w.])open\s*\((?!\s*0\b)|\bpathlib\b|\bPath\s*\(|\bos\.(listdir|scandir|walk|remove|rename|mkdir|makedirs|path\.exists)\b"),
+    },
 }
+_MAIN_SIGNATURE = re.compile(r"\bmain\s*\([^)]*\)")
+
+
+def input_channels(language: str, files: dict[str, str]) -> dict[str, bool]:
+    """How the program receives input: stdin, command-line arguments, files. Comments are ignored."""
+    code = "\n".join(_strip_comments(language, t) for t in files.values())
+    if language == "cpp":
+        code = _MAIN_SIGNATURE.sub("main()", code)  # declaring argv is not using it
+    return {k: bool(rx.search(code)) for k, rx in INPUT_RE[language].items()}
 
 
 def reads_stdin(language: str, files: dict[str, str]) -> bool:
-    rx = STDIN_RE[language]
-    return any(rx.search(t) for t in files.values())
+    return input_channels(language, files)["stdin"]
 
 
 def _manifest_summary(m: dict) -> dict:
     out: dict = {}
+    if m.get("ignored_sources"):
+        out["ignored_sources"] = m["ignored_sources"]
     if "requirements" in m:
         out["requirements"] = m["requirements"]
     if "cmake" in m:
@@ -128,8 +149,23 @@ def analyze(project: Project) -> tuple[dict, dict]:
     entries = [u for u in graph.units.values() if u.is_entry]
     if len(entries) > 1:
         blockers.append("More than one entry point: " + ", ".join(u.id for u in entries))
-    if not entries and len(graph.units) > 1:
-        blockers.append("No entry point (main / __main__ / stdin reader) in a multi-file project")
+    for u in graph.units.values():
+        size = sum(len(project.files[f]) for f in u.files)
+        if size > settings.max_unit_chars:
+            blockers.append(
+                f"Module {u.id} is too large to translate in one piece ({size} > {settings.max_unit_chars} characters): split it into smaller files"
+            )
+    # A single file with one function or class gets a main program written around it. Anything bigger without an entry point
+    # is a library: it stays as it is and a separate driver calls it. (A lone .cpp has no header a driver could include.)
+    definitions = sum(len(s.functions) + len(s.classes) for s in symbols.values())
+    callable_from_outside = project.language == "python" or any(is_cpp_header(f) for f in project.files)
+    library = not entries and not blockers and (len(project.files) > 1 or (definitions > 2 and callable_from_outside))
+    warnings = []
+    ignored = project.manifest.get("ignored_sources") or []
+    if ignored:
+        more = f" and {len(ignored) - 8} more" if len(ignored) > 8 else ""
+        warnings.append(f"Not migrated, because only C++ and Python are supported: {', '.join(ignored[:8])}{more}. The rest of the project may depend on them.")
+    channels = input_channels(project.language, project.files)
     unsupported = [m.source for m in libs if m.kind == "unsupported"]
 
     sev = {s: sum(1 for r in all_risks if r.severity == s) for s in ("high", "medium", "low")}
@@ -160,8 +196,12 @@ def analyze(project: Project) -> tuple[dict, dict]:
             "verdict": verdict,
             "blockers": blockers,
             "unsupported": unsupported,
-            "single_function": len(project.files) == 1 and not entries and not blockers,
-            "reads_stdin": reads_stdin(project.language, project.files),
+            "single_function": len(project.files) == 1 and not entries and not blockers and not library,
+            "library": library,
+            "warnings": warnings,
+            "reads_stdin": channels["stdin"],
+            "reads_args": channels["args"],
+            "uses_files": channels["files"],
             "manifest": _manifest_summary(project.manifest),
         },
         "graph": graph.to_dict(),

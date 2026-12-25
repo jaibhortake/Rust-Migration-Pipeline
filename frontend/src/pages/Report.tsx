@@ -1,17 +1,17 @@
-import { DiffEditor } from '@monaco-editor/react'
 import { useMemo, useState } from 'react'
-import type { Job, Project } from '../api'
+import { api, type Job, type Project, type SignOff } from '../api'
+import { DiffEditor } from '../components/Code'
 import { Alert, Badge, Bar, Button, Card, cx, Empty, Icon, Pre, Ring, Stat, statusMeta } from '../components/ui'
 import { fmtSecs, pct, type Theme } from '../hooks'
 
 const confText = {
   high: 'High: every recorded input matches and the inputs reach ≥ 90% of the original\'s lines.',
-  medium: 'Medium: every recorded input matches; 70–90% of the original\'s lines were exercised.',
+  medium: 'Medium: every recorded input matches, but part of the original was not exercised, has no Rust counterpart, or differs when called directly.',
   low: 'Low: every recorded input matches, but much of the original was never executed by the tests.',
   none: 'Not equivalent on the recorded tests.',
 }
 
-export default function Report({ project, job, theme }: { project: Project; job: Job | null; theme: Theme }) {
+export default function Report({ project, job, theme, onError, onSigned }: { project: Project; job: Job | null; theme: Theme; onError: (e: unknown) => void; onSigned: (s: SignOff) => void }) {
   const r = job?.result
   const rustFiles = useMemo(() => Object.keys(r?.files ?? {}).filter(f => f.endsWith('.rs')).sort((a, b) => (a === 'src/main.rs' ? 1 : b === 'src/main.rs' ? -1 : a.localeCompare(b))), [r])
   const [file, setFile] = useState<string | null>(null)
@@ -54,6 +54,9 @@ export default function Report({ project, job, theme }: { project: Project; job:
         <Stat label="Repairs" value={r.attempts.module_fixes + r.attempts.verify_rounds - 1} hint={`${r.attempts.module_fixes} compile · ${Math.max(0, r.attempts.verify_rounds - 1)} behavioural`} />
       </div>
 
+      {!!r.unfinished && <Alert><b>{r.unfinished} function bodies are unfinished.</b> They contain <code>todo!()</code> and panic when called.</Alert>}
+      {!!ev.rejected && <Alert tone="amber"><b>Error exits are not compared.</b> {ev.rejected} generated input(s) made the original stop with an error or time out. Check the error handling of the Rust by hand.</Alert>}
+      {r.library && <Alert tone="blue">This is a library, so it was run through a generated driver (<code>src/main.rs</code>) that calls its functions. Use <code>src/lib.rs</code> from your own code.</Alert>}
       {ev.no_input && <Alert tone="blue">This program reads no input, so its behaviour is a single deterministic run. It was compared once, and the coverage figures show how much of the code that run executed. No test inputs were generated.</Alert>}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
@@ -93,6 +96,14 @@ export default function Report({ project, job, theme }: { project: Project; job:
           )}
         </Card>
       </div>
+
+      {r.conformance && (
+        <Card title={`Structural mapping: ${r.conformance.mapped} of ${r.conformance.total} classes and functions have a Rust counterpart`}>
+          {r.conformance.missing.length === 0 ? <p className="text-sm text-emerald-700 dark:text-emerald-400">Nothing was left out.</p> : (
+            <ul className="space-y-1 text-sm">{r.conformance.missing.map(m => <li key={m.id} className="flex items-center gap-2"><Badge tone="red">missing</Badge><span className="font-mono text-xs">{m.name}</span><span className="text-xs text-zinc-500">{m.file}:{m.line}</span></li>)}</ul>
+          )}
+        </Card>
+      )}
 
       {r.contract && r.contract.rows.length > 0 && (
         <Card title={`Migration contract: followed ${r.contract.followed} of ${r.contract.total} decisions`} pad={false}
@@ -210,14 +221,45 @@ export default function Report({ project, job, theme }: { project: Project; job:
           <div className="grid max-h-80 gap-2 overflow-auto sm:grid-cols-2 xl:grid-cols-3">
             {r.tests.map((t, i) => (
               <details key={i} className="rounded-lg border border-zinc-100 p-2 text-xs dark:border-zinc-800">
-                <summary className="flex cursor-pointer items-center gap-2"><span className="tabular-nums text-zinc-400">#{i + 1}</span><Badge>{t.origin}</Badge><span className="truncate font-mono">{t.stdin.replace(/\n/g, ' ⏎ ').slice(0, 40)}</span></summary>
-                <div className="mt-2 grid gap-2"><Pre>{t.stdin}</Pre><Pre>{t.expected}</Pre></div>
+                <summary className="flex cursor-pointer items-center gap-2"><span className="tabular-nums text-zinc-400">#{i + 1}</span><Badge>{t.origin}</Badge><span className="truncate font-mono">{[...(t.args ?? []), t.stdin].join(' ').replace(/\n/g, ' ⏎ ').slice(0, 40)}</span></summary>
+                <div className="mt-2 grid gap-2">
+                  {t.args && <Pre>{'arguments: ' + JSON.stringify(t.args)}</Pre>}
+                  {Object.entries(t.files ?? {}).map(([n, b]) => <Pre key={n}>{`file ${n}:\n${b}`}</Pre>)}
+                  {(t.stdin || !t.args) && <Pre>{t.stdin || '(no input)'}</Pre>}<Pre>{t.expected || '(no output)'}</Pre>
+                  {Object.entries(t.expected_files ?? {}).filter(([n, b]) => t.files?.[n] !== b).map(([n, b]) => <Pre key={n}>{`written to ${n}:\n${b}`}</Pre>)}
+                </div>
               </details>
             ))}
           </div>
           <div className="mt-3"><Bar value={ev.tests_total ? ev.tests_passed / ev.tests_total : 0} tone={ev.tests_passed === ev.tests_total ? 'green' : 'amber'} /></div>
         </Card>
       )}
+      <SignOffCard job={job} onError={onError} onSigned={onSigned} />
     </div>
+  )
+}
+
+function SignOffCard({ job, onError, onSigned }: { job: Job; onError: (e: unknown) => void; onSigned: (s: SignOff) => void }) {
+  const [reviewer, setReviewer] = useState(job.signoff?.reviewer ?? '')
+  const [note, setNote] = useState(job.signoff?.note ?? '')
+  const [err, setErr] = useState('')
+  const field = 'w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-sm outline-none focus:border-brand-500 dark:border-zinc-700'
+  const sign = async (decision: SignOff['decision']) => {
+    setErr('')
+    try { onSigned(await api.signOff(job.id, { decision, reviewer: reviewer.trim(), note })) } catch (e) { if (e instanceof Error && e.message) setErr(e.message); else onError(e) }
+  }
+  return (
+    <Card title="Sign-off" action={job.signoff ? <Badge tone={job.signoff.decision === 'approved' ? 'green' : 'amber'}>{job.signoff.decision} by {job.signoff.reviewer}, {job.signoff.date}</Badge> : <Badge>not signed off</Badge>}>
+      <p className="mb-3 text-sm text-zinc-600 dark:text-zinc-400">Tests are evidence, not proof. A person should read the points above and the code before this replaces the original. The decision is included in the report and the download.</p>
+      <div className="grid gap-2 md:grid-cols-[14rem_1fr]">
+        <input className={field} placeholder="Your name" aria-label="Reviewer" maxLength={120} value={reviewer} onChange={e => setReviewer(e.target.value)} />
+        <input className={field} placeholder={job.status === 'equivalent' ? 'Note (optional)' : 'Why is this acceptable although it is not verified?'} aria-label="Note" maxLength={2000} value={note} onChange={e => setNote(e.target.value)} />
+      </div>
+      {err && <p className="mt-2 text-sm text-red-600">{err}</p>}
+      <div className="mt-3 flex gap-2">
+        <Button variant="primary" disabled={!reviewer.trim() || (job.status !== 'equivalent' && !note.trim())} onClick={() => sign('approved')}>Approve</Button>
+        <Button disabled={!reviewer.trim()} onClick={() => sign('changes requested')}>Request changes</Button>
+      </div>
+    </Card>
   )
 }

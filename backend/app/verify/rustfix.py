@@ -73,8 +73,8 @@ def _apply_span(files: dict[str, str], span: dict, replacement: str) -> bool:
 
 
 def apply_compiler_suggestions(files: dict[str, str], messages: list[dict]) -> FixReport:
-    """files: path -> text (mutated in place). Applies at most one suggestion per file per call, from the end of the
-    file backwards, so byte offsets stay valid."""
+    """files: path -> text (mutated in place). Edits are applied from the end of each file backwards,
+    so byte offsets stay valid; edits that overlap one already applied are left for the next compile."""
     rep = FixReport()
     edits: list[tuple[str, int, dict, str, str]] = []
     for m in messages:
@@ -92,17 +92,31 @@ def apply_compiler_suggestions(files: dict[str, str], messages: list[dict]) -> F
                 if ok and sp.get("file_name") in files:
                     label = child.get("message", "")[:80]
                     edits.append((sp["file_name"], sp["byte_start"], sp, repl, f"{code}: {label}"))
-    seen_files: set[str] = set()
-    seen_pos: set[tuple[str, int]] = set()
+    lowest: dict[str, int] = {}  # start of the last edit applied to each file; earlier edits must end before it
     for path, start, sp, repl, label in sorted(edits, key=lambda e: (e[0], -e[1])):
-        if (path, start) in seen_pos:
+        # alternatives for one place ("import A or B") and overlapping edits would corrupt the text: the first one wins
+        if path in lowest and (sp.get("byte_end") or 0) > lowest[path] or lowest.get(path) == start:
             continue
-        # several edits in one file are safe only from the end backwards, which the sort gives us
         if _apply_span(files, sp, repl):
-            seen_pos.add((path, start))
-            seen_files.add(path)
+            lowest[path] = start
             rep.applied.append(Fix(path, "import" if "importing" in label else "suggestion", label))
     return rep
+
+
+def add_import(code: str, path: str) -> str:
+    """Insert a `use` line. Inner attributes and inner docs must stay the first thing in a file."""
+    lines = code.splitlines(keepends=True)
+    i = depth = 0
+    while i < len(lines):
+        ln = lines[i].strip()
+        if depth == 0 and ln and not ln.startswith(("#![", "//")):
+            break
+        if depth or ln.startswith("#!["):
+            depth += ln.count("[") - ln.count("]")
+        i += 1
+    if i == len(lines) and lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+    return "".join([*lines[:i], f"use {path};\n", *lines[i:]])
 
 
 def apply_known_rewrites(files: dict[str, str], messages: list[dict]) -> FixReport:
@@ -120,7 +134,7 @@ def apply_known_rewrites(files: dict[str, str], messages: list[dict]) -> FixRepo
         mm = re.search(r"cannot find (?:type|struct|trait|value|function|macro) `(\w+)`|failed to resolve: use of undeclared type `(\w+)`", text)
         name = (mm.group(1) or mm.group(2)) if mm else None
         if name in KNOWN_IMPORTS and f"use {KNOWN_IMPORTS[name]}" not in files[path]:
-            files[path] = f"use {KNOWN_IMPORTS[name]};\n" + files[path]
+            files[path] = add_import(files[path], KNOWN_IMPORTS[name])
             rep.applied.append(Fix(path, "import", f"{code}: use {KNOWN_IMPORTS[name]}"))
         # E0599 `.abs()` ambiguity etc. are left to the model.
     return rep

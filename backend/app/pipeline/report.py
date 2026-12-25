@@ -10,10 +10,11 @@ STATUS_TEXT = {
     "partial": "Compiles; some recorded tests still differ",
     "compile_failed": "Did not compile",
     "failed": "Failed",
+    "cancelled": "Stopped by the user",
 }
 
 
-def report_markdown(name: str, project: dict, res: dict) -> str:
+def report_markdown(name: str, project: dict, res: dict, signoff: dict | None = None) -> str:
     ev = res.get("evidence", {})
     q = res.get("quality") or {}
     a = (project.get("assessment") or {}).get("summary", {})
@@ -29,8 +30,9 @@ def report_markdown(name: str, project: dict, res: dict) -> str:
         *[f"- {step}" for step in (res.get("explanation") or {}).get("next_steps", [])],
         "",
         '## What "equivalent" means here',
-        "The Rust program produced the same standard output as the original on every recorded input "
-        f"({ev.get('tests_passed', 0)}/{ev.get('tests_total', 0)}). This is test-based behavioural evidence, not a "
+        "The Rust program produces the same standard output (and the same files, for a program that writes files) as the "
+        "original on every recorded input. This run: "
+        f"({ev.get('tests_passed', 0)}/{ev.get('tests_total', 0)} matching). This is test-based behavioural evidence, not a "
         "proof of equivalence: behaviour on inputs that were not tested, and on lines the tests never executed, is "
         "unverified. The coverage below says how much of the original those inputs exercised.",
         "",
@@ -39,8 +41,29 @@ def report_markdown(name: str, project: dict, res: dict) -> str:
         f"- Branch coverage of the original: {_pct(ev.get('branch_coverage'))}",
         f"- Inputs by origin: {ev.get('inputs_by_origin', {})}",
         f"- Matches that needed float tolerance (1e-9 relative): {ev.get('numeric_matches', 0)}",
+        f"- Matches that differ only in trailing whitespace: {ev.get('whitespace_matches', 0)}",
         f"- Non-deterministic inputs dropped: {ev.get('flaky_dropped', 0)}",
+        f"- Inputs on which the original exits with an error or times out: {ev.get('rejected', 0)}. These are NOT compared: "
+        "error messages and exit codes of the Rust program are unverified.",
     ]
+    if res.get("unfinished"):
+        lines.append(f"- **{res['unfinished']} function bodies are unfinished** (`todo!()`); they panic when called.")
+    if res.get("library"):
+        lines.append(
+            "- The original is a library. It was run through a generated driver (`original/migrator_driver.*`, `src/main.rs`) that calls "
+            "its functions; `src/lib.rs` is the crate to use from other code."
+        )
+    if warnings := a.get("warnings"):
+        lines += ["", "## Not covered by this migration", *[f"- {w}" for w in warnings]]
+    if cf := res.get("conformance"):
+        lines += [
+            "",
+            "## Structural mapping review",
+            f"{cf['mapped']} of {cf['total']} classes and functions of the original have a counterpart in the Rust.",
+            *[f"- MISSING: {m['kind']} {m['name']} ({m['file']}:{m['line']})" for m in cf["missing"]],
+        ]
+        if cf["moved"]:
+            lines.append(f"- In another file than expected: {', '.join(m['name'] for m in cf['moved'][:20])}")
     if ev.get("no_input"):
         lines.append("- The program reads no input, so its behaviour is a single deterministic run (compared once).")
     unc = ev.get("uncovered") or {}
@@ -114,6 +137,9 @@ def report_markdown(name: str, project: dict, res: dict) -> str:
     lines += [
         "",
         "## Regression tests",
-        "`tests/cases/*.in|out` hold the recorded inputs and the original's outputs; `cargo test` replays them.",
+        "`tests/cases/` holds the recorded inputs and the original's outputs; `cargo test` replays them.",
+        "",
+        "## Sign-off",
+        f"{signoff['decision'].capitalize()} by {signoff['reviewer']} on {signoff['date']}. {signoff['note']}".strip() if signoff else "Not signed off yet.",
     ]
     return "\n".join(lines) + "\n"

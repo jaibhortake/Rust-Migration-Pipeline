@@ -1,6 +1,6 @@
 """Run the full pipeline on one sample file or project directory and print the event stream and summary.
 
-cd backend && .venv/Scripts/python -m scripts.run_sample ../samples/projects/py_bank
+cd backend && uv run python -m scripts.run_sample ../samples/projects/py_bank
 """
 
 import asyncio
@@ -22,7 +22,7 @@ async def emit(stage: str, status: str, data: dict) -> None:
 async def main(target: str) -> None:
     p = Path(target)
     files = (
-        {str(f.relative_to(p)).replace("\\", "/"): f.read_text(encoding="utf-8") for f in p.rglob("*") if f.is_file()}
+        {f.relative_to(p).as_posix(): f.read_text(encoding="utf-8") for f in p.rglob("*") if f.is_file()}
         if p.is_dir()
         else {p.name: p.read_text(encoding="utf-8")}
     )

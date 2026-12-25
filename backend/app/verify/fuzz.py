@@ -55,9 +55,14 @@ def hazard_hints(rules: list[str]) -> list[str]:
     return [text[r] for r in dict.fromkeys(rules) if r in text]
 
 
+def _numbers(text: str) -> list[re.Match[str]]:
+    """Integers in the text. Extremely long digit strings are left alone (Python refuses to convert them)."""
+    return [m for m in _NUM.finditer(text) if len(m.group()) <= 400]
+
+
 def mutations(seed: str, rng: random.Random, n: int = 6, hazards: list[str] | None = None) -> list[str]:
     out: list[str] = []
-    nums = list(_NUM.finditer(seed))
+    nums = _numbers(seed)
     lines = seed.splitlines()
     ops = list(BASE_OPS)
     for h in hazards or []:
@@ -139,14 +144,20 @@ async def minimize(failing: str, still_fails: Callable[[str], Awaitable[bool]], 
 
     lines = best.splitlines()
     if len(lines) > 1:
-        best = "\n".join(await reduce(lines, "\n")) + "\n"
-    # shrink numbers toward zero one at a time
-    for tok in list(_NUM.finditer(best))[:10]:
-        if calls >= budget:
-            break
+        reduced = await reduce(lines, "\n")
+        if len(reduced) < len(lines):
+            best = "\n".join(reduced) + "\n"
+    if best.count("\n") <= 1:  # one long line, e.g. a list of numbers
+        words = best.split()
+        if len(words) > 2:
+            shorter = await reduce(words, " ")
+            if len(shorter) < len(words):
+                best = " ".join(shorter)
+    # shrink numbers toward zero, last one first: a replacement moves the offsets of everything after it
+    for tok in reversed(_numbers(best)[:10]):
         v = int(tok.group())
         for smaller in (0, 1, v // 2):
-            if smaller == v:
+            if smaller == v or calls >= budget:
                 continue
             cand = best[: tok.start()] + str(smaller) + best[tok.end() :]
             calls += 1

@@ -1,6 +1,6 @@
-import Editor from '@monaco-editor/react'
 import { useMemo, useState } from 'react'
 import type { Project, Severity } from '../api'
+import { Editor } from '../components/Code'
 import DepGraph from '../components/DepGraph'
 import { Alert, Badge, Bar, Card, cx, Stat } from '../components/ui'
 import type { Theme } from '../hooks'
@@ -14,6 +14,7 @@ export default function Assessment({ project, theme }: { project: Project; theme
   const [sev, setSev] = useState<Severity | 'all'>('all')
   const [file, setFile] = useState(Object.keys(project.files)[0])
   const [line, setLine] = useState<number | undefined>()
+  const noInput = s.reads_stdin === false && !s.reads_args && !s.uses_files && !s.library && !s.single_function
   const risks = useMemo(() => a.risks.filter(r => sev === 'all' || r.severity === sev), [a.risks, sev])
   const unitsInOrder = a.graph.order.flat().map(id => a.units.find(u => u.id === id)!).filter(Boolean)
 
@@ -24,8 +25,12 @@ export default function Assessment({ project, theme }: { project: Project; theme
         <Badge tone={readinessTone[s.readiness]} className="text-sm">{s.readiness}</Badge>
         <span className="text-sm">{s.verdict}</span>
         {s.single_function && <Badge tone="blue">function-only input: a driver will be generated</Badge>}
+        {s.library && <Badge tone="blue">library: its functions are called through a generated driver</Badge>}
+        {s.reads_args && <Badge>uses arguments</Badge>}
+        {s.uses_files && <Badge>uses files</Badge>}
       </div>
       {s.blockers.map(b => <Alert key={b}>{b}</Alert>)}
+      {s.warnings?.map(w => <Alert key={w} tone="amber">{w}</Alert>)}
       {s.unsupported.length > 0 && <Alert tone="amber">Unsupported for verified migration: {s.unsupported.join(', ')} (see Library mapping).</Alert>}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
@@ -37,12 +42,12 @@ export default function Assessment({ project, theme }: { project: Project; theme
         <Stat label="Manual effort" value={`${s.manual_hours}h`} hint="heuristic: 30 LOC/h × risk" />
       </div>
 
-      {(s.manifest?.requirements || s.manifest?.cmake || s.reads_stdin === false) && (
+      {(s.manifest?.requirements || s.manifest?.cmake || noInput) && (
         <Card title="Project manifest">
           <div className="space-y-2 text-sm">
             {s.manifest?.cmake && <p><b>CMakeLists.txt</b>: C++{s.manifest.cmake.std ?? 'default'}{s.manifest.cmake.selected_target ? <>, migrating target <code className="font-mono">{s.manifest.cmake.selected_target}</code> of {s.manifest.cmake.targets.length}</> : null}{s.manifest.cmake.include_dirs.length ? <>, include dirs: {s.manifest.cmake.include_dirs.join(', ')}</> : null}</p>}
             {s.manifest?.requirements && <p><b>requirements.txt</b>: {s.manifest.requirements.join(', ') || 'none'}</p>}
-            {s.reads_stdin === false && <p><b>No input:</b> the program never reads stdin, so its behaviour is one deterministic run. Test generation is skipped and the output is compared once.</p>}
+            {noInput && <p><b>No input:</b> the program reads no stdin, arguments or files, so its behaviour is one deterministic run. Test generation is skipped and the output is compared once.</p>}
           </div>
         </Card>
       )}

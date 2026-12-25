@@ -25,7 +25,7 @@ export default function Settings({ onError }: { onError: (e: unknown) => void })
       </Hint>
       <Card title="LLM providers" pad={false}>
         <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
-          {s.providers.sort((a, b) => s.order.indexOf(a.id) - s.order.indexOf(b.id)).map((p, i) => {
+          {[...s.providers].sort((a, b) => s.order.indexOf(a.id) - s.order.indexOf(b.id)).map((p, i) => {
             const t = tests[p.id]
             return (
               <li key={p.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
@@ -44,7 +44,7 @@ export default function Settings({ onError }: { onError: (e: unknown) => void })
       <div className="grid gap-6 md:grid-cols-2">
         <Card title="Features">
           <ul className="space-y-2 text-sm">
-            {[['unit_tests', 'Function-level checks'], ['item_translation', 'Per-function translation'], ['bridges', 'Incremental-migration bridges'], ['ub_check', 'Undefined-behaviour check (C++)']].map(([k, label]) => (
+            {[['enrichment', 'Analysis before translation'], ['unit_tests', 'Function-level checks'], ['item_translation', 'Per-function translation'], ['bridges', 'Incremental-migration bridges'], ['ub_check', 'Undefined-behaviour check (C++)']].map(([k, label]) => (
               <li key={k} className="flex items-center gap-2">{s.features[k] ? <Badge tone="green">on</Badge> : <Badge>off</Badge>}{label}</li>
             ))}
           </ul>

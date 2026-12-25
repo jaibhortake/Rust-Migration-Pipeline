@@ -2,12 +2,14 @@
 
 Providers (tried in the configured order, each only when its key/host is present):
   anthropic  Claude via the official SDK (ANTHROPIC_API_KEY)
+  azure      Azure OpenAI through the Responses API (AZURE_OPENAI_ENDPOINT + AZURE_OPENAI_API_KEY)
   groq       OpenAI-compatible hosted models (GROQ_API_KEY)
   ollama     a local model (OLLAMA_BASE_URL), also the "cheap" tier for small jobs
 
 Every call carries a `role`: "translate" (code generation and repair) or "cheap" (test inputs, short answers).
 Cheap calls go to the cheap provider first and fall through on any problem. Replies cut off by an output limit are
-continued and joined. Identical requests are answered from the SQLite cache.
+continued and joined. Identical requests are answered from the SQLite cache, which is
+keyed by the provider and model that really answered, so a weak fallback answer is never replayed as a strong one.
 """
 
 import asyncio
@@ -34,11 +36,15 @@ CONTINUE = (
     "Your reply was cut off by the length limit. Continue EXACTLY where it stopped: do not repeat anything, "
     "do not restart the code block, and do not add commentary. Finish the code and close the fence."
 )
-CACHE_VERSION = "v3"
+CACHE_VERSION = "v4"
 
 
 class LLMError(RuntimeError):
     pass
+
+
+class BudgetError(LLMError):
+    """The job used up MAX_LLM_CALLS_PER_JOB."""
 
 
 @dataclass
@@ -65,7 +71,12 @@ class Usage:
 def available_providers() -> list[str]:
     """Configured providers in priority order."""
     order = [p.strip() for p in settings.llm_providers.split(",") if p.strip()]
-    have = {"anthropic": bool(settings.anthropic_api_key), "groq": bool(settings.groq_api_key), "ollama": bool(settings.ollama_base_url)}
+    have = {
+        "anthropic": bool(settings.anthropic_api_key),
+        "azure": bool(settings.azure_openai_api_key and settings.azure_openai_endpoint),
+        "groq": bool(settings.groq_api_key),
+        "ollama": bool(settings.ollama_base_url),
+    }
     return [p for p in order if have.get(p)]
 
 
@@ -79,7 +90,6 @@ async def _anthropic(messages: list[dict], temperature: float, usage: Usage) -> 
     """Claude through the official SDK. Streams so long translations do not hit HTTP timeouts.
     Returns (text, finish) where finish == 'length' means the output limit was reached."""
     system, msgs = _split_system(messages)
-    client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key, max_retries=3)
     kwargs: dict = {
         "model": settings.anthropic_model,
         "max_tokens": settings.anthropic_max_tokens,
@@ -89,12 +99,9 @@ async def _anthropic(messages: list[dict], temperature: float, usage: Usage) -> 
     if system:
         kwargs["system"] = system
     try:
-        try:
+        async with anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key, max_retries=3) as client:
             # A safety classifier may decline a request; the server re-runs it on a fallback model inside the same call.
             async with client.beta.messages.stream(**kwargs, betas=["server-side-fallback-2026-07-01"], fallbacks="default") as stream:
-                final = await stream.get_final_message()
-        except TypeError:  # an SDK release without the fallbacks parameter: plain request
-            async with client.messages.stream(**kwargs) as stream:
                 final = await stream.get_final_message()
     except anthropic.AuthenticationError as e:
         raise LLMError(f"anthropic: invalid API key ({e.message})") from e
@@ -112,39 +119,85 @@ async def _anthropic(messages: list[dict], temperature: float, usage: Usage) -> 
     return text, "length" if final.stop_reason == "max_tokens" else "stop"
 
 
-async def _groq(messages: list[dict], temperature: float, usage: Usage) -> tuple[str, str]:
-    for attempt in range(7):
+async def _post_with_retry(name: str, url: str, headers: dict, body: dict, timeout: float, attempts: int = 7) -> dict:
+    """POST JSON; network errors, 429 and 5xx are retried with a growing delay."""
+    for attempt in range(attempts):
+        last = attempt == attempts - 1
         try:
-            async with httpx.AsyncClient(timeout=180) as client:
-                r = await client.post(
-                    GROQ_URL,
-                    headers={"Authorization": f"Bearer {settings.groq_api_key}"},
-                    json={"model": settings.groq_model, "messages": messages, "temperature": temperature},
-                )
-        except httpx.TransportError as e:  # DNS hiccups, resets, timeouts: retry before falling back
-            if attempt == 6:
-                raise LLMError(f"groq: network error ({type(e).__name__})") from e
-            log.info("groq network error (%s), retrying", e)
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                r = await client.post(url, headers=headers, json=body)
+        except httpx.TransportError as e:  # DNS hiccups, resets, timeouts
+            if last:
+                raise LLMError(f"{name}: network error ({type(e).__name__})") from e
+            log.info("%s network error (%s), retrying", name, type(e).__name__)
             await asyncio.sleep(min(30, 3 * (attempt + 1)))
             continue
-        if r.status_code == 429 and attempt < 6:
-            m = re.search(r"try again in ([\d.]+)s", r.text)
-            wait = min(float(m.group(1)) + 1 if m else 15, 60)
-            log.info("groq rate limited, waiting %.0fs", wait)
-            await asyncio.sleep(wait)
+        if r.status_code == 429 and not last:
+            m = re.search(r"(?:try again in|retry after) ([\d.]+) ?s", r.text)
+            header = r.headers.get("retry-after", "")
+            wait = float(m.group(1)) + 1 if m else float(header) if header.isdigit() else 15
+            log.info("%s rate limited, waiting %.0fs", name, min(wait, 60))
+            await asyncio.sleep(min(wait, 60))
             continue
-        if r.status_code >= 500 and attempt < 6:
+        if r.status_code >= 500 and not last:
             await asyncio.sleep(3 * (attempt + 1))
             continue
         if r.status_code != 200:
-            raise LLMError(f"groq {r.status_code}: {r.text[:300]}")
-        data = r.json()
-        u = data.get("usage") or {}
-        usage.prompt_tokens += u.get("prompt_tokens", 0)
-        usage.completion_tokens += u.get("completion_tokens", 0)
-        choice = data["choices"][0]
-        return choice["message"]["content"] or "", choice.get("finish_reason") or "stop"
-    raise LLMError("groq: retries exhausted")
+            raise LLMError(f"{name} {r.status_code}: {r.text[:300]}")
+        try:
+            return r.json()
+        except ValueError as e:
+            raise LLMError(f"{name}: reply is not JSON") from e
+    raise LLMError(f"{name}: retries exhausted")
+
+
+async def _groq(messages: list[dict], temperature: float, usage: Usage) -> tuple[str, str]:
+    data = await _post_with_retry(
+        "groq",
+        GROQ_URL,
+        {"Authorization": f"Bearer {settings.groq_api_key}"},
+        {"model": settings.groq_model, "messages": messages, "temperature": temperature},
+        180,
+    )
+    u = data.get("usage") or {}
+    usage.prompt_tokens += u.get("prompt_tokens", 0)
+    usage.completion_tokens += u.get("completion_tokens", 0)
+    if not data.get("choices"):
+        raise LLMError("groq: reply without choices")
+    choice = data["choices"][0]
+    return choice["message"].get("content") or "", choice.get("finish_reason") or "stop"
+
+
+async def _azure(messages: list[dict], temperature: float, usage: Usage) -> tuple[str, str]:
+    """Azure OpenAI, Responses API. Reasoning models take an effort instead of a temperature."""
+    system, rest = _split_system(messages)
+    body: dict = {
+        "model": settings.azure_openai_model,
+        "input": rest,
+        "max_output_tokens": settings.azure_openai_max_tokens,
+        "store": False,  # the source code is not kept on the server
+    }
+    if system:
+        body["instructions"] = system
+    if re.match(r"gpt-5|o\d", settings.azure_openai_model):
+        body["reasoning"] = {"effort": settings.azure_openai_effort}
+    else:
+        body["temperature"] = temperature
+    url = f"{settings.azure_openai_endpoint.rstrip('/')}/openai/responses?api-version={settings.azure_openai_api_version}"
+    data = await _post_with_retry("azure", url, {"api-key": settings.azure_openai_api_key}, body, 600)
+    u = data.get("usage") or {}
+    usage.prompt_tokens += u.get("input_tokens", 0)
+    usage.completion_tokens += u.get("output_tokens", 0)
+    parts = [c for item in data.get("output", []) if item.get("type") == "message" for c in item.get("content", [])]
+    text = "".join(c.get("text", "") for c in parts if c.get("type") == "output_text")
+    if not text and any(c.get("type") == "refusal" for c in parts):
+        raise LLMError("azure: the model declined this request")
+    reason = (data.get("incomplete_details") or {}).get("reason")
+    if reason == "content_filter":
+        raise LLMError("azure: the reply was stopped by the content filter")
+    if not text and reason:
+        raise LLMError("azure: the output limit was used up before any text was written (raise AZURE_OPENAI_MAX_TOKENS)")
+    return text, "length" if reason == "max_output_tokens" else "stop"
 
 
 _ollama_model: str | None = None
@@ -155,8 +208,11 @@ async def ollama_model() -> str:
     global _ollama_model
     if _ollama_model:
         return _ollama_model
-    async with httpx.AsyncClient(timeout=10) as client:
-        r = await client.get(f"{settings.ollama_base_url}/api/tags")
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            r = await client.get(f"{settings.ollama_base_url}/api/tags")
+    except httpx.HTTPError as e:
+        raise LLMError(f"ollama: not reachable at {settings.ollama_base_url}") from e
     names = [m["name"] for m in r.json().get("models", []) if "embed" not in m["name"]] if r.status_code == 200 else []
     if not names:
         raise LLMError("ollama: no chat model installed")
@@ -171,6 +227,9 @@ async def ollama_model() -> str:
 async def _ollama(
     messages: list[dict], temperature: float, usage: Usage, *, timeout: float = 600, num_ctx: int = 16384, max_tokens: int = 4096
 ) -> tuple[str, str]:
+    # Ollama silently drops the start of a prompt that does not fit, which would "translate" half a program.
+    if sum(len(m["content"]) for m in messages) / 3 + max_tokens > num_ctx:
+        raise LLMError("ollama: the prompt is too large for the local model's context window")
     model = await ollama_model()
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
@@ -200,6 +259,8 @@ async def _call(provider: str, messages: list[dict], temperature: float, usage: 
     """One provider, with continuation when the output limit cuts the reply."""
     if provider == "anthropic":
         fn = _anthropic
+    elif provider == "azure":
+        fn = _azure
     elif provider == "groq":
         fn = _groq
     elif provider == "ollama":
@@ -207,7 +268,7 @@ async def _call(provider: str, messages: list[dict], temperature: float, usage: 
         async def fn(m, t, u):
             if cheap:
                 return await _ollama(m, t, u, timeout=settings.cheap_timeout_s, num_ctx=8192, max_tokens=1500)
-            return await _ollama(m, t, u, timeout=settings.ollama_timeout_s)
+            return await _ollama(m, t, u, timeout=settings.ollama_timeout_s, num_ctx=settings.ollama_num_ctx)
     else:
         raise LLMError(f"unknown provider {provider}")
     text, finish = await fn(messages, temperature, usage)
@@ -219,9 +280,17 @@ async def _call(provider: str, messages: list[dict], temperature: float, usage: 
     return text
 
 
-def _key(messages: list[dict], temperature: float, variant: int, cheap: bool) -> str:
-    model = settings.anthropic_model if settings.anthropic_api_key else settings.groq_model
-    raw = json.dumps([CACHE_VERSION, model, temperature, variant, cheap, messages], sort_keys=True)
+def _model_of(provider: str) -> str:
+    return {
+        "anthropic": f"{settings.anthropic_model}/{settings.anthropic_effort}",
+        "azure": f"{settings.azure_openai_model}/{settings.azure_openai_effort}",
+        "groq": settings.groq_model,
+        "ollama": settings.ollama_chat_model,
+    }.get(provider, "")
+
+
+def _key(provider: str, messages: list[dict], temperature: float, variant: int) -> str:
+    raw = json.dumps([CACHE_VERSION, provider, _model_of(provider), round(temperature, 3), variant, messages], sort_keys=True)
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
@@ -230,21 +299,26 @@ async def chat(messages: list[dict], usage: Usage | None = None, temperature: fl
     jobs that may go to the local model first."""
     usage = usage or Usage()
     temp = min(1.0, temperature + 0.1 * variant)
-    key = _key(messages, temp, variant, cheap)
-    if settings.llm_cache:
-        hit = await asyncio.to_thread(db.cache_get, key)
-        if hit is not None:
-            usage.cached += 1
-            usage.providers.add("cache")
-            return hit
-    usage.calls += 1
     chain = available_providers()
     if cheap and settings.cheap_llm in chain:
         chain = [settings.cheap_llm, *(p for p in chain if p != settings.cheap_llm)]
     if not chain:
-        raise LLMError("no LLM configured: set ANTHROPIC_API_KEY or GROQ_API_KEY, or run Ollama")
+        raise LLMError("no LLM configured: set ANTHROPIC_API_KEY, AZURE_OPENAI_API_KEY or GROQ_API_KEY, or run Ollama")
     errors = []
+    counted = False
     for provider in chain:
+        key = _key(provider, messages, temp, variant)
+        if settings.llm_cache:
+            hit = await asyncio.to_thread(db.cache_get, key)
+            if hit is not None:
+                usage.cached += 1
+                usage.providers.add("cache")
+                return hit
+        if not counted:
+            if settings.max_llm_calls_per_job and usage.calls >= settings.max_llm_calls_per_job:
+                raise BudgetError(f"this migration reached its limit of {settings.max_llm_calls_per_job} LLM calls (MAX_LLM_CALLS_PER_JOB)")
+            usage.calls += 1
+            counted = True
         try:
             text = await _call(provider, messages, temp, usage, cheap)
         except LLMError as e:
@@ -268,6 +342,8 @@ async def probe(provider: str) -> dict:
     try:
         if provider == "anthropic":
             text, _ = await _anthropic(msgs, 0.0, usage)
+        elif provider == "azure":
+            text, _ = await _azure(msgs, 0.0, usage)
         elif provider == "groq":
             text, _ = await _groq(msgs, 0.0, usage)
         elif provider == "ollama":

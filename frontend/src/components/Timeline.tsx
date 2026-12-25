@@ -6,12 +6,13 @@ const STAGES: { id: string; label: string; help: string }[] = [
   { id: 'prepare', label: 'Prepare', help: 'Re-analyse the project; wrap function-only input in a driver' },
   { id: 'build_original', label: 'Build original', help: 'Compile the original twice: optimised and coverage-instrumented' },
   { id: 'tests', label: 'Generate tests', help: 'LLM seeds, mutation fuzzing and coverage-targeted inputs; outputs recorded from the real original' },
+  { id: 'enrich', label: 'Understand the code', help: 'Describe what every class and function does and what it becomes, checked against the dependency graph' },
   { id: 'translate', label: 'Translate modules', help: 'Leaves first, following the contract; each group must compile before the next' },
   { id: 'compile', label: 'Build crate', help: 'cargo build of the whole crate, with compiler-guided repair' },
   { id: 'verify', label: 'Differential testing', help: 'Run Rust and original on every input and compare; minimise failures and repair' },
+  { id: 'quality', label: 'Quality', help: 'clippy + rustfmt; clippy fixes are kept only if every test still passes' },
   { id: 'unit', label: 'Function-level checks', help: 'Call individual functions in the original and in Rust with generated arguments (optional)' },
   { id: 'bridge', label: 'Migration bridges', help: 'Build modules that let the original program call the Rust one-by-one (optional)' },
-  { id: 'quality', label: 'Quality', help: 'clippy + rustfmt; clippy fixes are kept only if every test still passes' },
 ]
 
 type State = 'pending' | 'running' | 'ok' | 'failed'
@@ -35,17 +36,19 @@ function detail(id: string, e?: PipelineEvent): string {
   if (!e) return ''
   if (id === 'tests' && e.count != null) return `${e.count} inputs · ${pct(e.line_coverage as number)} lines · ${pct(e.branch_coverage as number)} branches`
   if (id === 'tests' && e.phase) return `${e.phase}${e.line_coverage != null ? ` · ${pct(e.line_coverage as number)} lines` : ''}`
+  if (id === 'enrich' && e.units != null) return `${e.described}/${e.units} units described${e.problem ? ' · incomplete' : ''}`
+  if (id === 'enrich' && e.total != null) return `${e.done}/${e.total} units`
   if (id === 'translate' && e.item) return `${e.module} · ${e.item}`
   if (id === 'translate' && e.phase === 'skeleton') return `${e.module} · writing the skeleton`
   if (id === 'translate' && e.note) return String(e.note)
   if (id === 'translate' && e.module) return `${e.fix_attempt ? `repairing ${e.module} (attempt ${e.fix_attempt})` : `${e.status === 'ok' ? 'compiled' : 'module'} ${e.module}`}`
-  if (id === 'verify' && e.total != null) return `${e.passed}/${e.total} match · round ${e.round}`
+  if (id === 'verify' && e.total != null) return `${e.passed}/${e.total} match · round ${e.round}${e.unfinished ? ` · ${e.unfinished} unfinished` : ''}`
   if (id === 'verify' && e.phase) return String(e.phase)
   if (id === 'compile' && e.fix_attempt) return `repairing compile errors (attempt ${e.fix_attempt})`
   if (id === 'compile' && e.round) return `round ${e.round}`
   if (id === 'unit' && e.total != null) return `${e.passed}/${e.total} call sequences match`
   if (id === 'unit' && e.phase) return String(e.phase)
-  if (id === 'bridge' && e.module) return `${e.module}${e.status && typeof e.status === 'string' && e.status !== 'running' ? '' : ''}${e.phase ? ' · ' + e.phase : ''}`
+  if (id === 'bridge' && e.module) return `${e.module}${e.phase ? ' · ' + e.phase : ''}`
   if (id === 'quality' && e.score != null) return `score ${e.score}/100 · ${e.clippy} clippy warnings`
   if (id === 'prepare' && e.note) return String(e.note)
   if (id === 'prepare' && e.units) return `${e.units} modules`

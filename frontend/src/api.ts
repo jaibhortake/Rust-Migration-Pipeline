@@ -1,5 +1,5 @@
 export type Lang = 'cpp' | 'python'
-export type JobStatus = 'running' | 'equivalent' | 'partial' | 'compile_failed' | 'failed' | 'interrupted'
+export type JobStatus = 'running' | 'equivalent' | 'partial' | 'compile_failed' | 'failed' | 'interrupted' | 'cancelled'
 export type ProjectStatus = JobStatus | 'new'
 export type Severity = 'high' | 'medium' | 'low'
 
@@ -16,7 +16,7 @@ export interface Assessment {
     files: number; loc: number; units: number; classes: number; functions: number
     risks: Record<Severity, number>; manual_hours: number; library_coverage: number
     readiness: 'easy' | 'moderate' | 'hard' | 'blocked'; verdict: string; blockers: string[]; unsupported: string[]; single_function: boolean
-    reads_stdin?: boolean
+    reads_stdin?: boolean; reads_args?: boolean; uses_files?: boolean; library?: boolean; warnings?: string[]
     manifest?: { requirements?: string[]; cmake?: { std: number | null; selected_target: string | null; targets: string[]; include_dirs: string[]; packages: string[] } }
   }
   graph: { units: Record<string, { id: string; files: string[]; is_entry: boolean; deps: string[] }>; order: string[][]; entry: string | null; cycles: string[][] }
@@ -34,7 +34,29 @@ export interface JobRef { id: string; status: JobStatus; created: number }
 export interface Project {
   id: string; name: string; language: Lang; files: Record<string, string>; assessment: Assessment; mappings: Mappings
   created: number; jobs: JobRef[]; strategies: string[]
+  enrichment: Enrichment; enriching: { done: number; total: number } | null
 }
+export interface GraphNode { id: string; kind: string; name: string; module?: string; owner?: string; file?: string; line?: number; risks?: string[] }
+export interface Graph { nodes: GraphNode[]; edges: { from: string; rel: string; to: string; inferred?: boolean }[] }
+export interface EnrichmentEntry {
+  source: string; target: string; uses: string[]; tasks: string[]; origin: 'model' | 'human' | 'structure'; note?: string
+  flow: { source_node: string; target_node: string; relationship: string }[]
+  decision?: { question: string; options: string[]; default: string; choice?: string }
+}
+export interface Enrichment {
+  nodes?: Record<string, EnrichmentEntry>
+  stats?: { units?: number; described?: number; from_structure?: number; unsupported_claims_removed?: number; problem?: string }
+}
+export interface Plan {
+  epics: { id: string; title: string; why: string; owner: string; estimate_hours: number; status: string; stories: {
+    id: string; module: string; title: string; description: string; affects: string[]; acceptance: string[]; estimate_hours: number; status: string
+    tasks: { id: string; title: string; steps: string[]; hazards: string[]; status: string }[]
+  }[] }[]
+  bugs: { title: string; detail: string; severity: string }[]
+  totals: { epics: number; stories: number; tasks: number; hours: number }
+}
+export interface SignOff { decision: 'approved' | 'changes requested'; reviewer: string; note: string; date?: string }
+export interface MappedUnit { id: string; kind: string; name: string; file: string; line: number }
 
 export interface PipelineEvent { stage: string; status: string; [k: string]: unknown }
 export interface Failure { stdin: string; expected: string; actual: string; minimized?: string }
@@ -49,13 +71,15 @@ export interface JobResult {
   modules: { id: string; files: string[]; rust: string; status: string; fixes: number }[]
   evidence: {
     tests_total: number; tests_passed: number; numeric_matches: number; line_coverage: number | null; branch_coverage: number | null
-    inputs_by_origin: Record<string, number>; flaky_dropped: number; uncovered: Record<string, number[]>; no_input?: boolean
+    inputs_by_origin: Record<string, number>; flaky_dropped: number; uncovered: Record<string, number[]>; no_input?: boolean; whitespace_matches?: number; rejected?: number
   }
   failures: Failure[]; quality: Quality | null
   performance: { original_s: number; rust_s: number; ratio: number | null; note: string }
   attempts: { module_fixes: number; verify_rounds: number; refine_accepted: boolean }
   usage: { calls: number; cached: number; prompt_tokens: number; completion_tokens: number; providers: string[] }
-  tests: { stdin: string; expected: string; origin: string }[]
+  tests: { stdin: string; expected: string; origin: string; args?: string[]; files?: Record<string, string>; expected_files?: Record<string, string> }[]
+  library?: boolean; unfinished?: number; skills?: string[]
+  conformance?: { mapped: number; total: number; missing: MappedUnit[]; moved: MappedUnit[] } | null
   sandbox: string; seconds: number
   explanation?: { title: string; detail: string; next_steps: string[] }
   items?: Record<string, { id: string; kind: string; status: string; fixes: number; note: string }[]>
@@ -78,7 +102,7 @@ export interface UnitLevel {
   status: 'equivalent' | 'partial' | 'skipped'; reason?: string; functions: string[]; tests_total: number; tests_passed: number
   line_coverage: number | null; coverage_gain: number | null; failures: Failure[]
 }
-export interface Job { id: string; project_id: string; status: JobStatus; events: PipelineEvent[]; result: JobResult | null; resumable?: boolean }
+export interface Job { id: string; project_id: string; status: JobStatus; events: PipelineEvent[]; result: JobResult | null; resumable?: boolean; signoff?: SignOff | null }
 export interface Example { name: string; language: Lang; kind: 'file' | 'project'; files: Record<string, string> }
 export interface Health { ok: boolean; llm: string[]; login_required: boolean; sandbox: { mode: string; ready: boolean; error?: string; warning?: string } }
 
@@ -135,6 +159,14 @@ export const api = {
   resetMappings: (id: string) => req<Mappings>('/projects/' + id + '/reset-mappings', { method: 'POST' }),
   migrate: (id: string, resume?: string) => req<{ id: string }>('/projects/' + id + '/migrate' + (resume ? `?resume=${resume}` : ''), { method: 'POST' }),
   job: (id: string) => req<Job>('/jobs/' + id),
+  cancel: (id: string) => req(`/jobs/${id}/cancel`, { method: 'POST' }),
+  signOff: (id: string, s: SignOff) => req<SignOff>(`/jobs/${id}/signoff`, { method: 'POST', body: JSON.stringify(s) }),
+  graph: (id: string) => req<Graph>(`/projects/${id}/graph`),
+  impact: (id: string, node: string) => req<{ affects: string[] }>(`/projects/${id}/impact?node=${encodeURIComponent(node)}`),
+  enrich: (id: string, force: boolean) => req(`/projects/${id}/enrich?force=${force}`, { method: 'POST' }),
+  editEnrichment: (id: string, node: string, body: { source?: string; target?: string; choice?: string }) =>
+    req(`/projects/${id}/enrichment/${encodeURIComponent(node)}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  plan: (id: string) => req<Plan>(`/projects/${id}/plan`),
   examples: () => req<Example[]>('/examples'),
   benchmark: () => req<Benchmark>('/benchmark'),
 }
